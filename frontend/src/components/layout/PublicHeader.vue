@@ -28,7 +28,7 @@
       </div>
       <button ref="menuToggle" type="button" class="public-menu-toggle" :aria-label="t(menuOpen ? 'gateway.closeNavigationMenu' : 'gateway.openNavigationMenu')" aria-controls="main-navigation" :aria-expanded="menuOpen" @click="menuOpen = !menuOpen"><Icon :name="menuOpen ? 'x' : 'menu'" size="md" /></button>
     </header>
-    <PublicContactDialog ref="contactDialog" :site-name="siteName" :contact-info="contactInfo" />
+    <PublicContactDialog ref="contactDialog" :contact-info="contactInfo" />
   </div>
 </template>
 
