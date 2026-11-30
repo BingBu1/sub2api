@@ -2,31 +2,34 @@
   <dialog
     ref="businessDialog"
     class="business-dialog"
-    aria-labelledby="business-title"
+    :aria-label="t('gateway.contactUs')"
     @click="closeDialogBackdrop"
     @close="resetCopy"
   >
     <button type="button" class="contact-close" autofocus :aria-label="t('gateway.close')" @click="businessDialog?.close()">
       <Icon name="x" size="sm" aria-hidden="true" />
     </button>
-    <div class="contact-avatar" aria-hidden="true"><Icon name="chat" size="xl" /><span class="contact-dot" /></div>
-    <p class="contact-brand">{{ siteName }}</p>
-    <h2 id="business-title">{{ t('gateway.contactGreeting') }}</h2>
-    <div v-if="contactValue.trim()" class="contact-details">
-      <div class="contact-account">
-        <p class="contact-label">{{ t('gateway.contactDetails') }}</p>
-        <p class="contact-value">{{ contactValue }}</p>
-      </div>
-      <div class="contact-actions">
-        <button type="button" class="contact-copy" :class="{ 'is-copied': contactCopied }" :aria-label="t('gateway.copyContact')" :disabled="copying" :aria-busy="copying" @click="copyContact($event)">
-          <Icon :name="contactCopied ? 'check' : 'copy'" size="sm" aria-hidden="true" />
-          <span>{{ contactCopied ? t('gateway.contactCopiedAction') : t('gateway.copyContact') }}</span>
+    <div v-if="contacts.length" class="contact-list">
+      <div v-for="(contact, index) in contacts" :key="`${contact.label}-${index}`" class="contact-row">
+        <div class="contact-account">
+          <p class="contact-label">{{ contact.label }}</p>
+          <a v-if="contact.url" :href="contact.url" target="_blank" rel="noopener noreferrer" class="contact-value contact-open">{{ contact.value }}</a>
+          <p v-else class="contact-value">{{ contact.value }}</p>
+        </div>
+        <button
+          type="button"
+          class="contact-copy"
+          :class="{ 'is-copied': copiedIndex === index, 'is-error': failedIndex === index }"
+          :aria-label="`${copyButtonLabel(contact, index)} · ${contact.label}`"
+          :aria-busy="copyingIndex === index"
+          :disabled="copyingIndex !== null"
+          @click="copyContact(contact.value, index, $event)"
+        >
+          <Icon :name="copiedIndex === index ? 'check' : 'copy'" size="sm" aria-hidden="true" />
+          <span>{{ copyButtonLabel(contact, index) }}</span>
         </button>
-        <a v-if="contactUrl" :href="contactUrl" target="_blank" rel="noopener noreferrer" class="contact-open">
-          {{ t('gateway.openContactLink') }}<Icon name="externalLink" size="sm" aria-hidden="true" />
-        </a>
       </div>
-      <p class="contact-feedback" :class="{ 'is-error': copyFailed, 'is-success': contactCopied }" role="status" aria-live="polite" aria-atomic="true">{{ copyFailed ? t('gateway.contactCopyFailed') : contactCopied ? t('common.copiedToClipboard') : t('gateway.contactCopyHint') }}</p>
+      <span class="sr-only" role="status">{{ copyStatus }}</span>
     </div>
     <p v-else class="contact-empty">{{ t('gateway.contactDetailsAreNotConfiguredSignIn') }}</p>
   </dialog>
@@ -39,17 +42,35 @@ import { useClipboard } from '@/composables/useClipboard'
 import { sanitizeUrl } from '@/utils/url'
 import Icon from '@/components/icons/Icon.vue'
 
-const props = defineProps<{ siteName: string; contactInfo?: string }>()
+type ContactEntry = { label: string; value: string; copyLabel: string; url?: string }
+
+const props = defineProps<{ contactInfo?: string }>()
 const { t } = useI18n()
 const businessDialog = ref<HTMLDialogElement | null>(null)
 const { copyToClipboard } = useClipboard({ showToast: false })
-const contactCopied = ref(false)
-const copying = ref(false)
-const copyFailed = ref(false)
+const copiedIndex = ref<number | null>(null)
+const copyingIndex = ref<number | null>(null)
+const failedIndex = ref<number | null>(null)
 let resetTimer: ReturnType<typeof setTimeout> | undefined
 let copyVersion = 0
-const contactValue = computed(() => props.contactInfo || '')
-const contactUrl = computed(() => sanitizeUrl(contactValue.value))
+
+const contacts = computed<ContactEntry[]>(() => (props.contactInfo || '')
+  .split(/\r\n?|\n/)
+  .map(line => line.trim())
+  .filter(Boolean)
+  .map(line => {
+    const qq = line.match(/^((?:QQ\s*(?:交流)?群|(?:客服\s*)?QQ))\s*[:：]\s*(\d+)$/i)
+    if (qq) {
+      const [, label, value] = qq
+      return { label, value, copyLabel: label.endsWith('群') ? 'common.copyQQGroup' : 'gateway.copySupportQQ' }
+    }
+    return { label: t('gateway.contactDetails'), value: line, copyLabel: 'common.copy', url: sanitizeUrl(line) || undefined }
+  }))
+
+const copyStatus = computed(() => {
+  if (copiedIndex.value !== null) return t('common.copiedToClipboard')
+  return failedIndex.value !== null ? t('gateway.contactCopyFailed') : ''
+})
 
 function closeDialogBackdrop(event: MouseEvent) {
   const dialog = businessDialog.value
@@ -63,30 +84,42 @@ function closeDialogBackdrop(event: MouseEvent) {
   ) dialog.close()
 }
 
-async function copyContact(event: MouseEvent) {
-  if (copying.value) return
+function copyButtonLabel(contact: ContactEntry, index: number) {
+  if (copiedIndex.value === index) return t('common.copied')
+  if (failedIndex.value === index) return t('common.copyFailed')
+  return t(contact.copyLabel)
+}
+
+async function copyContact(value: string, index: number, event: MouseEvent) {
+  if (copyingIndex.value !== null) return
   const button = event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : null
   resetCopy()
   const version = copyVersion
-  copying.value = true
-  const success = await copyToClipboard(contactValue.value, t('common.copiedToClipboard'))
+  copyingIndex.value = index
+  const success = await copyToClipboard(value, t('common.copiedToClipboard'))
   if (version !== copyVersion) return
-  copying.value = false
-  copyFailed.value = !success
+  copyingIndex.value = null
   if (success) {
-    contactCopied.value = true
+    copiedIndex.value = index
     resetTimer = setTimeout(resetCopy, 3000)
+  } else {
+    failedIndex.value = index
   }
   await nextTick()
-  if (businessDialog.value?.open && (document.activeElement === document.body || document.activeElement === businessDialog.value)) button?.focus({ preventScroll: true })
+  const dialog = businessDialog.value
+  if (dialog?.open && (document.activeElement === document.body || document.activeElement === dialog)) {
+    button?.focus({ preventScroll: true })
+  }
 }
+
 function resetCopy() {
   clearTimeout(resetTimer)
   copyVersion++
-  contactCopied.value = false
-  copying.value = false
-  copyFailed.value = false
+  copiedIndex.value = null
+  copyingIndex.value = null
+  failedIndex.value = null
 }
+
 function open() {
   resetCopy()
   if (!businessDialog.value?.open) businessDialog.value?.showModal()
@@ -97,4 +130,4 @@ onBeforeUnmount(resetCopy)
 defineExpose({ open })
 </script>
 
-<style scoped src="./public-contact-dialog.css"></style>
+<style scoped src="./public-contact-list.css"></style>
