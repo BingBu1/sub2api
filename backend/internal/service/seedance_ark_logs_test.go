@@ -72,3 +72,34 @@ func TestSeedanceFinalPartialRefundStillHasActualUsage(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 108899, usage.Tokens)
 }
+
+func TestSeedanceArkLogsOfficialFlashAlias(t *testing.T) {
+	const alias = "Seedance2.5-Flash-官转"
+	const native = "doubao-seedance-2-5-flash-261115"
+	a := arkLogsTestAccount()
+	a.Credentials["model_mapping"] = map[string]any{alias: alias}
+	row := videosTestLog("task-1", 108000, true)
+	row["model_name"] = alias
+	upstream := &grokMediaContentUpstreamStub{responses: []*http.Response{
+		grokMediaContentStatusResponse(`{"id":"task-1","status":"queued"}`),
+		grokMediaContentStatusResponse(`{"id":"task-1","status":"succeeded","usage":{"completion_tokens":999999}}`),
+		grokMediaContentStatusResponse(videosTestLogs(row)),
+	}}
+	svc := &OpenAIGatewayService{httpUpstream: upstream}
+	c, _ := grokMediaContentTestContext(http.MethodPost, "/api/v3/contents/generations/tasks", nil)
+	body := []byte(`{"model":"Seedance2.5-Flash-官转","content":[{"type":"text","text":"waves"}],"duration":30,"resolution":"480p"}`)
+	created, err := svc.ForwardSeedance(context.Background(), c, a, SeedanceEndpointCreate, "", body)
+	require.NoError(t, err)
+	require.Equal(t, alias, created.Model)
+	require.Equal(t, native, created.SeedanceVideosTariff.Model)
+	forwarded, err := io.ReadAll(upstream.requests[0].Body)
+	require.NoError(t, err)
+	require.Equal(t, native, gjson.GetBytes(forwarded, "model").String())
+	c, _ = grokMediaContentTestContext(http.MethodGet, "/api/v3/contents/generations/tasks/task-1", nil)
+	completed, err := svc.ForwardSeedance(WithSeedanceVideosTariff(context.Background(), created.SeedanceVideosTariff), c, a, SeedanceEndpointStatus, "seedance:task-1", nil)
+	require.NoError(t, err)
+	require.Equal(t, 108000, completed.Usage.OutputTokens)
+	cost, err := created.SeedanceVideosTariff.CostCNY(completed.SeedanceVideosUsage)
+	require.NoError(t, err)
+	require.InDelta(t, 4.968, cost, 1e-9)
+}

@@ -27,8 +27,8 @@ func (e GrokMediaEndpoint) IsSeedanceVideos() bool {
 	return e == SeedanceVideosEndpointCreate || e == SeedanceVideosEndpointStatus || e == SeedanceVideosEndpointContent
 }
 
-// Values are native-model CNY per million actual output tokens, before any
-// reseller discount. Freeze the table at submission, never price from log.quota
+// Values are CNY per million actual billable tokens, before the group/user
+// multiplier. Freeze the table at submission, never price from log.quota
 // (a settlement log can contain only the adjustment to an earlier precharge).
 type SeedanceVideosTariff struct {
 	Model          string                `json:"model"`
@@ -49,7 +49,27 @@ func WithSeedanceVideosTariff(ctx context.Context, tariff *SeedanceVideosTariff)
 	return context.WithValue(ctx, seedanceVideosTariffContextKey{}, tariff)
 }
 
+// The 91Token catalog labels may appear as account whitelist entries. Use the
+// same native IDs for quotes, forwarding, and final settlement.
+func seedanceNativeModel(model string) string {
+	switch model {
+	case "Seedance2.0-官转":
+		return "doubao-seedance-2-0-260128"
+	case "Seedance2.0-Fast-官转":
+		return "doubao-seedance-2-0-fast-260128"
+	case "Seedance2.0-Mini-官转":
+		return "doubao-seedance-2-0-mini-260615"
+	case "Seedance2.5-官转":
+		return "doubao-seedance-2-5-260628"
+	case "Seedance2.5-Flash-官转":
+		return "doubao-seedance-2-5-flash-261115"
+	default:
+		return model
+	}
+}
+
 func seedanceVideosTariff(model string) (*SeedanceVideosTariff, error) {
+	model = seedanceNativeModel(model)
 	t := &SeedanceVideosTariff{Model: model, Rates: map[string][2]float64{}}
 	switch model {
 	case "Seedance2.0-Discount":
@@ -59,7 +79,9 @@ func seedanceVideosTariff(model string) (*SeedanceVideosTariff, error) {
 	case "doubao-seedance-2-0-260128":
 		t.Rates = map[string][2]float64{"480p": {46, 28}, "720p": {46, 28}, "1080p": {51, 31}, "4k": {26, 16}}
 	case "doubao-seedance-2-5-260628":
-		t.Rates = map[string][2]float64{"480p": {70, 42}, "720p": {70, 42}, "1080p": {77, 46}}
+		t.Rates = map[string][2]float64{"480p": {70, 42}, "720p": {70, 42}, "1080p": {77, 46}, "4k": {31, 19}}
+	case "doubao-seedance-2-5-flash-261115":
+		t.Rates = map[string][2]float64{"480p": {46, 28}, "720p": {46, 28}}
 	case "doubao-seedance-2-0-fast-260128":
 		t.Rates = map[string][2]float64{"480p": {37, 22}, "720p": {37, 22}}
 	case "doubao-seedance-2-0-mini-260615":
@@ -68,6 +90,15 @@ func seedanceVideosTariff(model string) (*SeedanceVideosTariff, error) {
 		return nil, fmt.Errorf("Seedance Videos requires a supported native doubao model")
 	}
 	return t, nil
+}
+
+func (t *SeedanceVideosTariff) maxDurationSeconds() int {
+	switch t.Model {
+	case "doubao-seedance-2-5-260628", "doubao-seedance-2-5-flash-261115", "Seedance2.5-Discount":
+		return 30
+	default:
+		return 15
+	}
 }
 
 func (t *SeedanceVideosTariff) CostCNY(u *SeedanceVideosUsage) (float64, error) {
@@ -237,7 +268,7 @@ func parseSeedanceVideosSettlement(body []byte, taskID, model string) (*Seedance
 		}
 		tokens := other.Get("usage_facts.tokens")
 		n := tokens.Float()
-		if log.Get("model_name").String() != model || tokens.Type != gjson.Number || n <= 0 || n > 1e9 || math.Trunc(n) != n {
+		if seedanceNativeModel(log.Get("model_name").String()) != model || tokens.Type != gjson.Number || n <= 0 || n > 1e9 || math.Trunc(n) != n {
 			return nil, fmt.Errorf("invalid Seedance final token usage")
 		}
 		u := &SeedanceVideosUsage{Model: model, Tokens: int(n), Resolution: other.Get("usage_facts.resolution").String(), VideoInput: other.Get("usage_facts.video_input").String()}
@@ -377,11 +408,11 @@ func (s *OpenAIGatewayService) forwardSeedanceVideos(ctx context.Context, c *gin
 			return nil, err
 		}
 		result.Model, result.BillingModel = info.Model, info.Model
-		result.UpstreamModel = account.GetMappedModel(info.Model)
-		result.SeedanceVideosTariff, err = seedanceVideosTariff(result.UpstreamModel)
+		result.SeedanceVideosTariff, err = seedanceVideosTariff(account.GetMappedModel(info.Model))
 		if err != nil {
 			return nil, err
 		}
+		result.UpstreamModel = result.SeedanceVideosTariff.Model
 		if isSeedanceDiscountModel(result.UpstreamModel) {
 			body, err = configureSeedanceDiscountEstimate(body, nativeArk, result.SeedanceVideosTariff)
 			if err != nil {
@@ -392,8 +423,8 @@ func (s *OpenAIGatewayService) forwardSeedanceVideos(ctx context.Context, c *gin
 		if _, ok := result.SeedanceVideosTariff.Rates[info.Resolution]; !ok {
 			return nil, fmt.Errorf("unsupported Seedance model resolution")
 		}
-		if result.UpstreamModel != "doubao-seedance-2-5-260628" && result.UpstreamModel != "Seedance2.5-Discount" && info.DurationSeconds > 15 {
-			return nil, fmt.Errorf("this Seedance model supports at most 15 seconds")
+		if maxDuration := result.SeedanceVideosTariff.maxDurationSeconds(); info.DurationSeconds > maxDuration {
+			return nil, fmt.Errorf("this Seedance model supports at most %d seconds", maxDuration)
 		}
 		body, err = sjson.SetBytes(body, "model", result.UpstreamModel)
 		if err != nil {
@@ -452,7 +483,7 @@ func (s *OpenAIGatewayService) forwardSeedanceVideos(ctx context.Context, c *gin
 		responseBody, _ = sjson.SetBytes(responseBody, "billing", seedanceDiscountBillingNotice(result.SeedanceVideosTariff.EstimatedUsage))
 	}
 	if !create && (status == "completed" || (nativeArk && status == "succeeded")) {
-		result.UpstreamModel = gjson.GetBytes(responseBody, "model").String()
+		result.UpstreamModel = seedanceNativeModel(gjson.GetBytes(responseBody, "model").String())
 		if nativeArk {
 			tariff, ok := ctx.Value(seedanceVideosTariffContextKey{}).(*SeedanceVideosTariff)
 			if !ok || tariff == nil {
