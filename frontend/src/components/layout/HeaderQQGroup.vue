@@ -4,6 +4,10 @@
       <span class="qq-group-icon"><Icon name="gift" size="md" aria-hidden="true" /></span>
       <span class="qq-group-text"><small>{{ t('common.qqGroupGift') }}</small><strong>{{ t('common.qqGroupNumber', { number: groupNumber }) }}</strong></span>
     </button>
+    <button type="button" class="qq-group-copy" :aria-label="t('common.copyQQGroup')" :title="t('common.copyQQGroup')" @click="copyToClipboard(groupNumber)">
+      <Icon :name="headerCopied ? 'check' : 'copy'" size="sm" aria-hidden="true" />
+      <span>{{ headerCopied ? t('common.copied') : t('common.copy') }}</span>
+    </button>
     <dialog ref="dialog" class="business-dialog" aria-labelledby="qq-group-title" @click="closeBackdrop" @close="copyFailed = false">
       <button type="button" class="contact-close" autofocus :aria-label="t('gateway.close')" @click="dialog?.close()">
         <Icon name="x" size="sm" aria-hidden="true" />
@@ -39,7 +43,8 @@ const joinUrl = `mqqapi://card/show_pslcard?src_type=internal&version=1&uin=${gr
 const { t } = useI18n()
 const entryLabel = computed(() => `${t('common.qqGroupGift')} · ${t('common.qqGroupNumber', { number: groupNumber })}`)
 const dialog = ref<HTMLDialogElement | null>(null)
-const { copied, copyToClipboard } = useClipboard({ showToast: false })
+const { copied: headerCopied, copyToClipboard } = useClipboard()
+const { copied, copyToClipboard: copyFromDialog } = useClipboard({ showToast: false })
 const copying = ref(false)
 const copyFailed = ref(false)
 
@@ -52,7 +57,7 @@ function open() {
 async function copyNumber() {
   if (copying.value) return
   copying.value = true
-  copyFailed.value = !(await copyToClipboard(groupNumber))
+  copyFailed.value = !(await copyFromDialog(groupNumber))
   copying.value = false
 }
 
@@ -65,17 +70,21 @@ function closeBackdrop(event: MouseEvent) {
 
 <style scoped src="./public-contact-dialog.css"></style>
 <style scoped>
-.header-qq-group { flex-shrink: 0; }
-.qq-group-open { display: flex; align-items: center; gap: 9px; padding: 4px 10px 4px 4px; border: 1px solid var(--support-line); border-radius: 12px; background: var(--support-surface); color: var(--support-ink); text-align: left; }
+.header-qq-group { display: flex; align-items: center; gap: 8px; flex-shrink: 0; padding: 4px 6px 4px 4px; border: 1px solid var(--support-line); border-radius: 12px; background: var(--support-surface); color: var(--support-ink); }
+.qq-group-open { display: flex; align-items: center; gap: 9px; text-align: left; }
+.qq-group-copy { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 32px; padding: 6px 8px; border-radius: 7px; background: var(--support-surface-alt); color: var(--support-blue); font-size: 11px; }
 .qq-group-icon { display: grid; place-items: center; flex: 0 0 34px; height: 34px; border-radius: 9px; background: var(--support-surface-alt); color: var(--support-blue); }
 .qq-group-text { display: flex; flex-direction: column; gap: 1px; white-space: nowrap; }
 .qq-group-text small { color: var(--support-muted); font-size: 10px; line-height: 1.3; }
 .qq-group-text strong { font-size: 12px; line-height: 1.5; font-weight: 600; }
-.qq-group-open:hover .qq-group-icon { background: var(--support-surface-hover); }
-.qq-group-open:focus-visible { outline: 2px solid var(--support-blue); outline-offset: 3px; }
+.qq-group-copy:hover, .qq-group-open:hover .qq-group-icon { background: var(--support-surface-hover); }
+.qq-group-open:focus-visible, .qq-group-copy:focus-visible { outline: 2px solid var(--support-blue); outline-offset: 3px; }
 @media (max-width: 1399px) {
-  .qq-group-open { padding: 0; border: 0; background: transparent; }
-  .qq-group-text { display: none; }
+  .header-qq-group { gap: 4px; padding: 0; border: 0; background: transparent; }
+  .qq-group-text, .qq-group-copy span { display: none; }
   .qq-group-icon { flex-basis: 36px; height: 36px; }
+}
+@media (max-width: 639px) {
+  .qq-group-copy { display: none; }
 }
 </style>

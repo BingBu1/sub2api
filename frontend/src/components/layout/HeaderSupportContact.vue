@@ -8,7 +8,14 @@
       <Icon :name="copied ? 'check' : 'copy'" size="sm" aria-hidden="true" />
       <span>{{ copied ? t('common.copied') : t('common.copy') }}</span>
     </button>
-    <PublicContactDialog ref="dialog" :site-name="siteName" :contact-info="contactInfo" />
+    <PublicContactDialog ref="dialog" :contact-info="contactInfo">
+      <template #intro>
+        <figure class="support-wechat-qr">
+          <img :src="wechatSupportQr" :alt="t('common.wechatSupportQrAlt')" width="845" height="845" loading="lazy" />
+          <figcaption>{{ t('common.wechatSupportQrHint') }}</figcaption>
+        </figure>
+      </template>
+    </PublicContactDialog>
   </div>
 </template>
 
@@ -16,6 +23,7 @@
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
+import wechatSupportQr from '@/assets/zipkiwi-wechat-support.png'
 import PublicContactDialog from './PublicContactDialog.vue'
 import { useClipboard } from '@/composables/useClipboard'
 
@@ -35,6 +43,8 @@ const dialog = ref<InstanceType<typeof PublicContactDialog> | null>(null)
 .header-support-copy { display: inline-flex; align-items: center; justify-content: center; gap: 5px; flex-shrink: 0; min-height: 32px; padding: 6px 8px; border-radius: 7px; background: var(--support-surface-alt); color: var(--support-blue); font-size: 11px; }
 .header-support-copy:hover, .header-support-open:hover .header-support-icon { background: var(--support-surface-hover); }
 .header-support :is(button):focus-visible { outline: 2px solid var(--support-blue); outline-offset: 3px; }
+.support-wechat-qr { display: grid; justify-items: center; gap: 8px; margin: 0 0 18px; color: var(--support-ink); text-align: center; font-size: 14px; font-weight: 600; }
+.support-wechat-qr img { display: block; width: min(100%, 224px); height: auto; background: #fff; border-radius: 8px; }
 @media (max-width: 1399px) {
   .header-support { padding: 0; border: 0; background: transparent; }
   .header-support-text, .header-support-copy { display: none; }

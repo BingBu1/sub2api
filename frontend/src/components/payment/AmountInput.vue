@@ -81,6 +81,7 @@ const props = withDefaults(defineProps<{
   amounts?: number[]
   modelValue: number | null
   min?: number
+  placeholder?: string
   max?: number
   /** 充值优惠阶梯（按 min_amount 升序）；为空时不显示价签与第二行 */
   bonusTiers?: RechargeBonusTier[]
@@ -147,6 +148,7 @@ function secondLine(amt: number): string {
 }
 
 const placeholderText = computed(() => {
+  if (props.placeholder) return props.placeholder
   if (props.min > 0 && props.max > 0) return `${props.min} - ${props.max}`
   if (props.min > 0) return `≥ ${props.min}`
   if (props.max > 0) return `≤ ${props.max}`
