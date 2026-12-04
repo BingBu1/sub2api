@@ -1,6 +1,28 @@
 <template>
   <AppLayout>
     <div class="mx-auto max-w-5xl space-y-4">
+      <section class="card space-y-3 p-4 sm:p-5" aria-labelledby="new-support-conversation">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="new-support-conversation" class="font-semibold text-gray-900 dark:text-white">{{ t('supportTickets.newTicket') }}</h2>
+          <label v-if="categories.length" class="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
+            {{ t('supportTickets.form.category') }}
+            <select v-model="category" class="input w-auto" :disabled="sending" data-testid="ticket-start-category">
+              <option v-for="name in categories" :key="name" :value="name">{{ categoryLabel(name) }}</option>
+            </select>
+          </label>
+        </div>
+        <p v-if="summary?.notice" class="whitespace-pre-line text-sm text-gray-600 dark:text-gray-300">{{ summary.notice }}</p>
+        <p v-if="limitReached" class="text-sm text-amber-700 dark:text-amber-400" role="status">
+          {{ t('supportTickets.form.openLimitReached', { max: summary?.max_open }) }}
+        </p>
+        <TicketReplyBox
+          v-model="draft"
+          :placeholder="t('supportTickets.form.firstMessagePlaceholder')"
+          :sending="sending"
+          :send-disabled="!summary || limitReached"
+          @submit="startConversation"
+        />
+      </section>
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="inline-flex rounded-xl bg-gray-100 p-1 dark:bg-dark-800" role="group" :aria-label="t('supportTickets.columns.status')">
           <button
@@ -21,10 +43,6 @@
         <div class="flex items-center gap-2">
           <button type="button" class="btn btn-secondary" :disabled="loading" :title="t('supportTickets.refresh')" :aria-label="t('supportTickets.refresh')" @click="load">
             <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-          </button>
-          <button type="button" class="btn btn-primary" data-testid="ticket-new" @click="createOpen = true">
-            <Icon name="plus" size="md" class="mr-1" />
-            {{ t('supportTickets.newTicket') }}
           </button>
         </div>
       </div>
@@ -59,7 +77,7 @@
                 </div>
                 <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
                   <span>#{{ ticket.id }}</span>
-                  <span v-if="ticket.category" class="rounded-md bg-gray-100 px-1.5 py-0.5 dark:bg-dark-700">{{ ticket.category }}</span>
+                  <span v-if="ticket.category" class="rounded-md bg-gray-100 px-1.5 py-0.5 dark:bg-dark-700">{{ categoryLabel(ticket.category) }}</span>
                   <span>{{ t('supportTickets.messageCount', { count: ticket.message_count }) }}</span>
                   <span>{{ formatRelativeTime(ticket.last_message_at) }}</span>
                   <span v-if="ticket.user_unread" class="font-medium text-red-600 dark:text-red-400">{{ t('supportTickets.unread') }}</span>
@@ -80,36 +98,37 @@
         @update:page="changePage"
       />
     </div>
-
-    <CreateTicketDialog :show="createOpen" :summary="summary" @close="createOpen = false" @created="onCreated" />
   </AppLayout>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import Icon from '@/components/icons/Icon.vue'
-import CreateTicketDialog from '@/features/support-tickets/CreateTicketDialog.vue'
+import TicketReplyBox from '@/features/support-tickets/TicketReplyBox.vue'
 import TicketStatusBadge from '@/features/support-tickets/TicketStatusBadge.vue'
 import { useSupportTicketUpdates } from '@/features/support-tickets/useSupportTicketUpdates'
-import { supportTicketErrorMessage } from '@/features/support-tickets/supportTickets'
+import { supportTicketErrorMessage, userSupportCategoryLabel } from '@/features/support-tickets/supportTickets'
 import {
+  createTicket,
   getMySummary,
   listMyTickets,
+  SUPPORT_TICKET_TITLE_MAX,
   type SupportTicket,
-  type SupportTicketDetail,
   type SupportTicketStatusFilter,
   type SupportTicketUserSummary,
 } from '@/api/supportTickets'
+import { useAppStore } from '@/stores/app'
 import { useSupportTicketStore } from '@/stores/supportTickets'
 import { formatRelativeTime } from '@/utils/format'
 
 const { t } = useI18n()
 const router = useRouter()
+const appStore = useAppStore()
 const ticketStore = useSupportTicketStore()
 
 const pageSize = 20
@@ -123,7 +142,23 @@ let loadGeneration = 0
 let reading = false
 let refreshPending = false
 const loadError = ref('')
-const createOpen = ref(false)
+const draft = ref('')
+const category = ref('')
+const sending = ref(false)
+const categories = computed(() => summary.value?.categories ?? [])
+const limitReached = computed(() => !!summary.value && summary.value.open_count >= summary.value.max_open)
+
+watch(categories, (names) => {
+  if (names.includes(category.value)) return
+  category.value = names.find(name => name === '使用问题')
+    ?? names.find(name => /^API 使用问题$/i.test(name))
+    ?? names[0]
+    ?? ''
+})
+
+function categoryLabel(name: string) {
+  return userSupportCategoryLabel(name, t('supportTickets.form.usageCategory'))
+}
 
 const statusOptions = computed<Array<{ value: SupportTicketStatusFilter; label: string }>>(() => [
   { value: '', label: t('supportTickets.filters.all') },
@@ -179,9 +214,20 @@ function changePage(value: number) {
   load()
 }
 
-function onCreated(detail: SupportTicketDetail) {
-  createOpen.value = false
-  router.push(`/support-tickets/${detail.ticket.id}`)
+async function startConversation(body: string) {
+  if (sending.value || !summary.value || limitReached.value) return
+  sending.value = true
+  try {
+    const firstLine = body.split(/\r?\n/, 1)[0].replace(/\s+/g, ' ').trim()
+    const title = [...firstLine].slice(0, SUPPORT_TICKET_TITLE_MAX).join('') || t('supportTickets.newTicket')
+    const detail = await createTicket({ category: category.value, title, body })
+    draft.value = ''
+    await router.push(`/support-tickets/${detail.ticket.id}`)
+  } catch (err) {
+    appStore.showError(supportTicketErrorMessage(err, t))
+  } finally {
+    sending.value = false
+  }
 }
 
 onMounted(load)

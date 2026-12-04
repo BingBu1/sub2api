@@ -18,7 +18,7 @@
               <h2 class="break-words text-lg font-semibold text-gray-900 dark:text-white" data-testid="ticket-title">{{ detail.ticket.title }}</h2>
               <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
                 <span>{{ t('supportTickets.detail.number', { id: detail.ticket.id }) }}</span>
-                <span v-if="detail.ticket.category" class="rounded-md bg-gray-100 px-1.5 py-0.5 dark:bg-dark-700">{{ detail.ticket.category }}</span>
+                <span v-if="detail.ticket.category" class="rounded-md bg-gray-100 px-1.5 py-0.5 dark:bg-dark-700">{{ userSupportCategoryLabel(detail.ticket.category, t('supportTickets.form.usageCategory')) }}</span>
                 <span>{{ t('supportTickets.detail.createdAt', { time: formatDateTimeToMinute(detail.ticket.created_at) }) }}</span>
               </p>
             </div>
@@ -81,7 +81,7 @@ import TicketConversation from '@/features/support-tickets/TicketConversation.vu
 import TicketReplyBox from '@/features/support-tickets/TicketReplyBox.vue'
 import TicketStatusBadge from '@/features/support-tickets/TicketStatusBadge.vue'
 import { useSupportTicketUpdates } from '@/features/support-tickets/useSupportTicketUpdates'
-import { supportTicketErrorMessage } from '@/features/support-tickets/supportTickets'
+import { supportTicketErrorMessage, userSupportCategoryLabel } from '@/features/support-tickets/supportTickets'
 import { closeMyTicket, getMyTicket, reopenMyTicket, replyMyTicket, type SupportTicketDetail } from '@/api/supportTickets'
 import { useAppStore } from '@/stores/app'
 import { useSupportTicketStore } from '@/stores/supportTickets'
