@@ -36,7 +36,7 @@
         ><Icon :name="item.icon" size="sm" />{{ t(`studio.${item.mode}`) }}</RouterLink
       >
     </div>
-    <hr class="mx-2 my-3 border-0 border-t border-gray-300 dark:border-dark-600" />
+    <hr v-if="!hideDivider" class="mx-2 my-3 border-0 border-t border-gray-300 dark:border-dark-600" />
   </div>
 </template>
 <script setup lang="ts">
@@ -44,7 +44,7 @@ import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from '@/components/icons/Icon.vue'
-const props = defineProps<{ collapsed: boolean }>()
+const props = defineProps<{ collapsed: boolean; hideDivider?: boolean }>()
 const emit = defineEmits<{ navigate: [path: string] }>()
 const { t } = useI18n()
 const route = useRoute(),

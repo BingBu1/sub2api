@@ -43,6 +43,11 @@ export function splitSupportTicketText(text: string): SupportTicketTextPart[] {
   return parts
 }
 
+export function userSupportCategoryLabel(category: string, usageLabel: string): string {
+  // Keep the configured category value for the API and existing admin filters.
+  return /^(?:API )?使用问题$/i.test(category) ? usageLabel : category
+}
+
 type Translate = (key: string, params?: Record<string, unknown>) => string
 
 /** Localized message for a failed ticket request, using the reason code when known. */

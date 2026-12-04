@@ -30,7 +30,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { SUPPORT_TICKET_BODY_MAX, supportTicketLength } from '@/api/supportTickets'
 
-const props = defineProps<{ placeholder: string; sending?: boolean }>()
+const props = defineProps<{ placeholder: string; sending?: boolean; sendDisabled?: boolean }>()
 const emit = defineEmits<{ (e: 'submit', body: string): void }>()
 // The parent owns the draft so it can clear it after a successful send.
 const body = defineModel<string>({ required: true })
@@ -38,7 +38,7 @@ const { t } = useI18n()
 
 const length = computed(() => supportTicketLength(body.value))
 const tooLong = computed(() => length.value > SUPPORT_TICKET_BODY_MAX)
-const canSend = computed(() => !props.sending && body.value.trim() !== '' && !tooLong.value)
+const canSend = computed(() => !props.sending && !props.sendDisabled && body.value.trim() !== '' && !tooLong.value)
 
 function submit() {
   if (canSend.value) emit('submit', body.value.trim())

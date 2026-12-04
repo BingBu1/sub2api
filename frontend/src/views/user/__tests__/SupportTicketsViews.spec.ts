@@ -5,7 +5,7 @@ import SupportTicketDetailView from '../SupportTicketDetailView.vue'
 import type { SupportTicket, SupportTicketDetail } from '@/api/supportTickets'
 
 const mocks = vi.hoisted(() => ({
-  listMyTickets: vi.fn(), getMySummary: vi.fn(), getMyTicket: vi.fn(), replyMyTicket: vi.fn(), closeMyTicket: vi.fn(), reopenMyTicket: vi.fn(),
+  createTicket: vi.fn(), listMyTickets: vi.fn(), getMySummary: vi.fn(), getMyTicket: vi.fn(), replyMyTicket: vi.fn(), closeMyTicket: vi.fn(), reopenMyTicket: vi.fn(),
   push: vi.fn(), route: { params: { id: '7' } }, success: vi.fn(), error: vi.fn(), setUserUnread: vi.fn(), refresh: vi.fn(),
 }))
 vi.mock('vue-i18n', async () => ({
@@ -21,14 +21,13 @@ vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess: mocks.succes
 vi.mock('@/stores/supportTickets', () => ({ useSupportTicketStore: () => ({ setUserUnread: mocks.setUserUnread, refresh: mocks.refresh }) }))
 vi.mock('@/api/supportTickets', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/supportTickets')>()),
-  listMyTickets: mocks.listMyTickets, getMySummary: mocks.getMySummary, getMyTicket: mocks.getMyTicket,
+  createTicket: mocks.createTicket, listMyTickets: mocks.listMyTickets, getMySummary: mocks.getMySummary, getMyTicket: mocks.getMyTicket,
   replyMyTicket: mocks.replyMyTicket, closeMyTicket: mocks.closeMyTicket, reopenMyTicket: mocks.reopenMyTicket,
 }))
 
 const stubs = {
   AppLayout: { template: '<div><slot /></div>' },
   RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
-  CreateTicketDialog: { props: ['show', 'summary'], emits: ['close', 'created'], template: '<div v-if="show" data-testid="create-dialog" />' },
   ConfirmDialog: {
     props: ['show', 'message'],
     emits: ['confirm', 'cancel'],
@@ -80,10 +79,31 @@ describe('my tickets', () => {
     await flushPromises()
     expect(mocks.listMyTickets).toHaveBeenLastCalledWith({ status: 'open', page: 1, page_size: 20 })
 
-    await wrapper.get('[data-testid="ticket-new"]').trigger('click')
-    expect(wrapper.find('[data-testid="create-dialog"]').exists()).toBe(true)
-    wrapper.findComponent(stubs.CreateTicketDialog).vm.$emit('created', detail())
+    wrapper.unmount()
+  })
+
+  it('starts a conversation directly with the default usage category and keeps a failed draft', async () => {
+    mocks.getMySummary.mockResolvedValueOnce({ unread_count: 0, open_count: 0, max_open: 5, categories: ['账户与充值', 'API 使用问题', '其他'], notice: '' })
+    mocks.createTicket.mockRejectedValueOnce(new Error('Network error')).mockResolvedValueOnce(detail())
+    const wrapper = mount(SupportTicketsView, { global: { stubs } })
+    const input = wrapper.get<HTMLTextAreaElement>('[data-testid="ticket-reply-body"]')
+    const send = wrapper.get('[data-testid="ticket-reply-send"]')
+    expect(send.attributes('disabled')).toBeDefined()
+    await input.setValue('模型无法使用\n请求一直失败')
+    await flushPromises()
+    const category = wrapper.get<HTMLSelectElement>('[data-testid="ticket-start-category"]')
+    expect(category.element.selectedOptions[0].textContent).toBe('supportTickets.form.usageCategory')
+    expect(send.attributes('disabled')).toBeUndefined()
+    const form = wrapper.get('[data-testid="ticket-reply"]')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(input.element.value).toBe('模型无法使用\n请求一直失败')
+    expect(mocks.push).not.toHaveBeenCalled()
+    await form.trigger('submit')
+    await flushPromises()
+    expect(mocks.createTicket).toHaveBeenLastCalledWith({ category: 'API 使用问题', title: '模型无法使用', body: '模型无法使用\n请求一直失败' })
     expect(mocks.push).toHaveBeenCalledWith('/support-tickets/7')
+    wrapper.unmount()
   })
 
   it('shows the empty state and load errors', async () => {
