@@ -14,6 +14,7 @@ import (
 // SUPPORT_TICKET_DISABLED everywhere.
 type SupportTicketHandler struct {
 	service *service.SupportTicketService
+	updates supportTicketUpdates
 }
 
 func NewSupportTicketHandler(svc *service.SupportTicketService) *SupportTicketHandler {
@@ -92,7 +93,7 @@ func (h *SupportTicketHandler) Create(c *gin.Context) {
 		return
 	}
 	detail, err := h.service.Create(c.Request.Context(), userID, req)
-	supportTicketRespond(c, detail, err)
+	h.respondToChange(c, detail, err)
 }
 
 func (h *SupportTicketHandler) Get(c *gin.Context) {
@@ -123,7 +124,7 @@ func (h *SupportTicketHandler) Reply(c *gin.Context) {
 		return
 	}
 	detail, err := h.service.ReplyAsUser(c.Request.Context(), userID, id, req.Body)
-	supportTicketRespond(c, detail, err)
+	h.respondToChange(c, detail, err)
 }
 
 func (h *SupportTicketHandler) Close(c *gin.Context) {
@@ -136,7 +137,7 @@ func (h *SupportTicketHandler) Close(c *gin.Context) {
 		return
 	}
 	detail, err := h.service.CloseAsUser(c.Request.Context(), userID, id)
-	supportTicketRespond(c, detail, err)
+	h.respondToChange(c, detail, err)
 }
 
 func (h *SupportTicketHandler) Reopen(c *gin.Context) {
@@ -149,7 +150,7 @@ func (h *SupportTicketHandler) Reopen(c *gin.Context) {
 		return
 	}
 	detail, err := h.service.ReopenAsUser(c.Request.Context(), userID, id)
-	supportTicketRespond(c, detail, err)
+	h.respondToChange(c, detail, err)
 }
 
 // ---- admins ----
@@ -195,7 +196,7 @@ func (h *SupportTicketHandler) AdminReply(c *gin.Context) {
 		return
 	}
 	detail, err := h.service.ReplyAsAdmin(c.Request.Context(), adminID, id, req.Body, req.Status)
-	supportTicketRespond(c, detail, err)
+	h.respondToChange(c, detail, err)
 }
 
 func (h *SupportTicketHandler) AdminSetStatus(c *gin.Context) {
@@ -209,7 +210,7 @@ func (h *SupportTicketHandler) AdminSetStatus(c *gin.Context) {
 		return
 	}
 	detail, err := h.service.SetStatusAsAdmin(c.Request.Context(), id, req.Status)
-	supportTicketRespond(c, detail, err)
+	h.respondToChange(c, detail, err)
 }
 
 func (h *SupportTicketHandler) AdminDelete(c *gin.Context) {
@@ -221,5 +222,6 @@ func (h *SupportTicketHandler) AdminDelete(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
+	h.updates.publish(0)
 	response.Success(c, gin.H{"deleted": true})
 }

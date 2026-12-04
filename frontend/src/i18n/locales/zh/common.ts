@@ -232,6 +232,7 @@ export default {
     channelStatus: '渠道状态',
     pelicanShowcase: '鹈鹕测智',
     supportTickets: '网站工单',
+    contactSupport: '联系客服',
     riskControl: '风控中心',
     securityAudit: '安全审计',
     contentModeration: '内容审计',

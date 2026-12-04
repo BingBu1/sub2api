@@ -1,5 +1,5 @@
 <template>
-  <ol class="space-y-5" data-testid="ticket-conversation">
+  <ol ref="thread" class="max-h-[55dvh] space-y-5 overflow-y-auto overscroll-contain px-1 py-1" role="log" data-testid="ticket-conversation">
     <li
       v-for="message in messages"
       :key="message.id"
@@ -27,6 +27,7 @@
 </template>
 
 <script setup lang="ts">
+import { nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { SupportTicketMessage, SupportTicketRole } from '@/api/supportTickets'
 import { formatDateTimeToMinute } from '@/utils/format'
@@ -35,6 +36,23 @@ import TicketMessageBody from './TicketMessageBody.vue'
 // viewer decides which side is "mine" and how authors are named.
 const props = defineProps<{ messages: SupportTicketMessage[]; viewer: SupportTicketRole }>()
 const { t } = useI18n()
+const thread = ref<HTMLOListElement | null>(null)
+
+function showNewest() {
+  const el = thread.value
+  if (el) el.scrollTop = el.scrollHeight
+}
+
+onMounted(showNewest)
+watch(() => props.messages.at(-1)?.id, async () => {
+  const el = thread.value
+  if (!el) return
+  const nearEnd = el.scrollHeight - el.clientHeight - el.scrollTop < 80
+  if (nearEnd || props.messages.at(-1)?.author_role === props.viewer) {
+    await nextTick()
+    showNewest()
+  }
+})
 
 function isMine(message: SupportTicketMessage) {
   return message.author_role === props.viewer

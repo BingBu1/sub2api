@@ -134,6 +134,7 @@ func RegisterUserRoutes(
 			tickets.GET("", h.SupportTicket.List)
 			tickets.POST("", h.SupportTicket.Create)
 			tickets.GET("/summary", h.SupportTicket.Summary)
+			tickets.GET("/events", h.SupportTicket.Events)
 			tickets.GET("/:id", h.SupportTicket.Get)
 			tickets.POST("/:id/messages", h.SupportTicket.Reply)
 			tickets.POST("/:id/close", h.SupportTicket.Close)

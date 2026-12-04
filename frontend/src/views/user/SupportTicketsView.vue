@@ -86,7 +86,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
@@ -95,6 +95,7 @@ import Pagination from '@/components/common/Pagination.vue'
 import Icon from '@/components/icons/Icon.vue'
 import CreateTicketDialog from '@/features/support-tickets/CreateTicketDialog.vue'
 import TicketStatusBadge from '@/features/support-tickets/TicketStatusBadge.vue'
+import { useSupportTicketUpdates } from '@/features/support-tickets/useSupportTicketUpdates'
 import { supportTicketErrorMessage } from '@/features/support-tickets/supportTickets'
 import {
   getMySummary,
@@ -118,6 +119,9 @@ const total = ref(0)
 const tickets = ref<SupportTicket[]>([])
 const summary = ref<SupportTicketUserSummary | null>(null)
 const loading = ref(false)
+let loadGeneration = 0
+let reading = false
+let refreshPending = false
 const loadError = ref('')
 const createOpen = ref(false)
 
@@ -128,21 +132,38 @@ const statusOptions = computed<Array<{ value: SupportTicketStatusFilter; label: 
 ])
 
 async function load() {
-  loading.value = true
-  loadError.value = ''
+  return loadTickets(false)
+}
+
+async function loadTickets(quiet: boolean) {
+  if (quiet && reading) {
+    refreshPending = true
+    return
+  }
+  refreshPending = false
+  reading = true
+  const generation = ++loadGeneration
+  if (!quiet) loading.value = true
+  if (!quiet) loadError.value = ''
   try {
     const [list, mine] = await Promise.all([
       listMyTickets({ status: status.value, page: page.value, page_size: pageSize }),
       getMySummary(),
     ])
+    if (generation !== loadGeneration) return
+    loadError.value = ''
     tickets.value = list.items
     total.value = list.total
     summary.value = mine
     ticketStore.setUserUnread(mine.unread_count)
   } catch (err) {
-    loadError.value = supportTicketErrorMessage(err, t, 'supportTickets.loadFailed')
+    if (!quiet && generation === loadGeneration) loadError.value = supportTicketErrorMessage(err, t, 'supportTickets.loadFailed')
   } finally {
-    loading.value = false
+    if (generation === loadGeneration) {
+      loading.value = false
+      reading = false
+      if (refreshPending) void loadTickets(true)
+    }
   }
 }
 
@@ -164,4 +185,6 @@ function onCreated(detail: SupportTicketDetail) {
 }
 
 onMounted(load)
+onBeforeUnmount(() => { ++loadGeneration })
+useSupportTicketUpdates('user', () => { void loadTickets(true) })
 </script>

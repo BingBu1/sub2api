@@ -287,8 +287,8 @@ const routes: RouteRecordRaw[] = [
       requiresAuth: true,
       requiresAdmin: false,
       requiresSupportTickets: true,
-      title: 'Support Tickets',
-      titleKey: 'supportTickets.title',
+      title: 'Contact Support',
+      titleKey: 'nav.contactSupport',
       descriptionKey: 'supportTickets.description'
     }
   },
@@ -300,8 +300,8 @@ const routes: RouteRecordRaw[] = [
       requiresAuth: true,
       requiresAdmin: false,
       requiresSupportTickets: true,
-      title: 'Support Tickets',
-      titleKey: 'supportTickets.title'
+      title: 'Contact Support',
+      titleKey: 'nav.contactSupport'
     }
   },
   {
