@@ -1,4 +1,7 @@
 export default {
+  removeFailed: '删除失败记录',
+  clearFailed: '清除本对话失败记录',
+  removeFailedHint: '从当前浏览器删除所选的失败记录？',
   focusCard: '聚焦卡片',
   connectCard: '连接卡片',
   chooseConnection: '点击另一张卡片的连接按钮。再次连接同一对卡片可移除连线。',
