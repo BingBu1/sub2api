@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"testing"
@@ -102,4 +103,60 @@ func TestSeedanceArkLogsOfficialFlashAlias(t *testing.T) {
 	cost, err := created.SeedanceVideosTariff.CostCNY(completed.SeedanceVideosUsage)
 	require.NoError(t, err)
 	require.InDelta(t, 4.968, cost, 1e-9)
+}
+
+func TestSeedanceArkLogsSettlesCompletedTaskWithDifferentLogID(t *testing.T) {
+	const model = "doubao-seedance-2-0-fast-260128"
+	const arkID = "cgt-20261204105004-test"
+	const logID = "task_relay_id"
+	const videoURL = "https://cdn.example/result.mp4?signature=opaque"
+	status := func(id, url string) string {
+		return fmt.Sprintf(`{"id":%q,"status":"succeeded","model":%q,"content":{"video_url":%q},"created_at":1796381404,"updated_at":1796381554,"resolution":"480p","usage":{"completion_tokens":999999}}`, id, model, url)
+	}
+	row := videosTestLog(logID, 50638, true)
+	row["model_name"] = model
+	row["created_at"] = 1796381554
+	tariff, err := seedanceVideosTariff(model)
+	require.NoError(t, err)
+	ctx := WithSeedanceVideosTariff(context.Background(), tariff)
+
+	t.Run("returns video and caches final usage against the original task", func(t *testing.T) {
+		upstream := &grokMediaContentUpstreamStub{responses: []*http.Response{
+			grokMediaContentStatusResponse(status(arkID, videoURL)),
+			grokMediaContentStatusResponse(videosTestLogs(row)),
+			grokMediaContentStatusResponse(status(logID, videoURL)),
+			grokMediaContentStatusResponse(status(arkID, videoURL)),
+		}}
+		svc := &OpenAIGatewayService{httpUpstream: upstream, cache: &seedanceUsageCache{values: map[string][]byte{}}}
+		for range 2 {
+			c, w := grokMediaContentTestContext(http.MethodGet, "/api/v3/contents/generations/tasks/"+arkID, nil)
+			result, err := svc.ForwardSeedance(ctx, c, arkLogsTestAccount(), SeedanceEndpointStatus, SeedanceTaskKey(arkID), nil)
+			require.NoError(t, err)
+			require.Equal(t, SeedanceTaskKey(arkID), result.ResponseID)
+			require.Equal(t, 50638, result.Usage.OutputTokens)
+			require.Equal(t, "480p", result.SeedanceVideosUsage.Resolution)
+			cost, err := tariff.CostCNY(result.SeedanceVideosUsage)
+			require.NoError(t, err)
+			require.InDelta(t, 1.873606, cost, 1e-10)
+			require.Equal(t, videoURL, gjson.Get(w.Body.String(), "content.video_url").String())
+			require.Equal(t, int64(50638), gjson.Get(w.Body.String(), "usage.completion_tokens").Int())
+		}
+		require.Len(t, upstream.requests, 4)
+		require.Equal(t, "/api/v3/contents/generations/tasks/"+logID, upstream.requests[2].URL.Path)
+	})
+
+	t.Run("rejects another video with the same model resolution and times", func(t *testing.T) {
+		upstream := &grokMediaContentUpstreamStub{responses: []*http.Response{
+			grokMediaContentStatusResponse(status(arkID, videoURL)),
+			grokMediaContentStatusResponse(videosTestLogs(row)),
+			grokMediaContentStatusResponse(status(logID, "https://cdn.example/different.mp4?signature=opaque")),
+		}}
+		svc := &OpenAIGatewayService{httpUpstream: upstream}
+		c, w := grokMediaContentTestContext(http.MethodGet, "/api/v3/contents/generations/tasks/"+arkID, nil)
+		result, err := svc.ForwardSeedance(ctx, c, arkLogsTestAccount(), SeedanceEndpointStatus, SeedanceTaskKey(arkID), nil)
+		require.ErrorIs(t, err, errSeedanceSettlementIDMissing)
+		require.Nil(t, result)
+		require.Equal(t, http.StatusServiceUnavailable, w.Code)
+		require.Equal(t, "usage_pending", gjson.Get(w.Body.String(), "error.type").String())
+	})
 }
