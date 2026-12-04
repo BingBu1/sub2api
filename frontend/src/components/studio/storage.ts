@@ -7,6 +7,7 @@ export interface Turn {
   keyId: number
   status: 'sending' | 'pending' | 'ready' | 'failed'
   image?: string
+  images?: string[]
   task?: string
   remoteVideo?: string
   error?: string
@@ -26,6 +27,7 @@ export interface Board {
   y: number
   scale: number
   cards: Card[]
+  connections?: { from: string; to: string }[]
 }
 
 // One record per board or turn. A new result does not rewrite earlier media.

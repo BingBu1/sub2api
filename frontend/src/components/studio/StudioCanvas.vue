@@ -5,16 +5,20 @@
         <h1 class="text-2xl font-semibold">{{ t('studio.canvas') }}</h1>
         <p class="mt-1 text-sm text-gray-500">{{ t('studio.local') }}</p>
       </div>
-      <button class="btn btn-primary" :disabled="!loaded" @click="createBoard">
-        ＋ {{ t('studio.newBoard') }}
-      </button>
+      <div class="flex flex-wrap gap-2">
+        <RouterLink class="btn btn-secondary" to="/studio/image">{{ t('studio.image') }}</RouterLink>
+        <RouterLink class="btn btn-secondary" to="/studio/video">{{ t('studio.video') }}</RouterLink>
+        <button class="btn btn-primary" :disabled="!loaded" @click="createBoard">
+          ＋ {{ t('studio.newBoard') }}
+        </button>
+      </div>
     </header>
     <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
     <template v-if="board">
       <div class="flex flex-wrap items-center gap-2">
         <select
-          v-model="active"
-          @focus="save"
+          :value="active"
+          @change="switchBoard"
           class="input w-auto max-w-full"
           :aria-label="t('studio.boards')"
         >
@@ -62,15 +66,25 @@
         @pointermove="move"
         @pointerup="finish"
         @pointercancel="finish"
+        @lostpointercapture="finish"
         @wheel.prevent="wheel"
       >
         <div
           class="absolute left-0 top-0 origin-top-left"
           :style="{ transform: `translate(${board.x}px, ${board.y}px) scale(${board.scale})` }"
         >
+          <svg class="pointer-events-none absolute left-0 top-0 h-px w-px overflow-visible" aria-hidden="true">
+            <path
+              v-for="edge in paths"
+              :key="`${edge.from}:${edge.to}`"
+              :d="edge.path"
+              class="fill-none stroke-primary-500"
+              stroke-width="2"
+            />
+          </svg>
           <article
             v-for="card in board.cards"
-            :key="card.id"
+            :key="card.id" :ref="(el) => registerCard(card.id, el)"
             class="card absolute w-52 overflow-hidden p-2 shadow-sm"
             :style="{ left: `${card.x}px`, top: `${card.y}px` }"
             @pointerdown.stop
@@ -83,7 +97,11 @@
                 @pointerdown.stop="startDrag($event, card)"
               >
                 ⠿</button
-              ><button :aria-label="t('studio.clearCanvasCard')" @click="remove(card.id)">×</button>
+              ><div class="flex gap-2">
+                <button type="button" :aria-label="t('studio.focusCard')" @click="focusCard(card)">◎</button>
+                <button type="button" :aria-pressed="connecting === card.id" :aria-label="t('studio.connectCard')" @click="connect(card)">↗</button>
+                <button type="button" :aria-label="t('studio.clearCanvasCard')" @click="remove(card.id)">×</button>
+              </div>
             </div>
             <img
               v-if="card.image"
@@ -116,7 +134,7 @@
         ><button class="btn btn-secondary btn-sm" :aria-label="t('studio.zoomIn')" @click="zoom(1.2)">
           ＋</button
         ><button class="btn btn-secondary btn-sm" @click="reset">{{ t('studio.reset') }}</button
-        ><span class="text-gray-500">{{ t('studio.pan') }}</span
+        ><span class="text-gray-500">{{ t(connecting ? 'studio.chooseConnection' : 'studio.pan') }}</span
         ><span role="status" class="ml-auto text-gray-500">{{ saveStatus }}</span>
       </footer>
     </template>
@@ -127,6 +145,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { readItems, saveItem, type Board, type Card, type Turn } from './storage'
 import { uploadedImage } from './gateway'
+import { connectionTargetAnchor, focusViewportForNode } from './canvasGeometry'
 const props = defineProps<{ owner: number }>()
 const { t } = useI18n()
 const boards = ref<Board[]>([]),
@@ -139,6 +158,66 @@ const surface = ref<HTMLElement>(),
   picker = ref<HTMLInputElement>(),
   showAssets = ref(false),
   assets = ref<Turn[]>([])
+const connecting = ref<string>()
+const sizes = ref<Record<string, { width: number; height: number }>>({})
+const cardsById = new Map<string, HTMLElement>()
+const resize = new ResizeObserver((entries) => {
+  for (const { target } of entries) {
+    const card = target as HTMLElement
+    sizes.value[card.dataset.cardId!] = { width: card.offsetWidth, height: card.offsetHeight }
+  }
+})
+function registerCard(id: string, element: unknown) {
+  const previous = cardsById.get(id)
+  if (previous === element) return
+  if (previous) resize.unobserve(previous)
+  if (element instanceof HTMLElement) {
+    element.dataset.cardId = id
+    cardsById.set(id, element)
+    resize.observe(element)
+  } else {
+    cardsById.delete(id)
+    delete sizes.value[id]
+  }
+}
+function node(card: Card) {
+  return { position: { x: card.x, y: card.y }, ...(sizes.value[card.id] || { width: 208, height: 120 }) }
+}
+const paths = computed(() => {
+  const cards = new Map(board.value?.cards.map((card) => [card.id, card]))
+  return (board.value?.connections || []).flatMap((edge) => {
+    const from = cards.get(edge.from)
+    const to = cards.get(edge.to)
+    if (!from || !to) return []
+    const a = connectionTargetAnchor(node(from), 'target')
+    const b = connectionTargetAnchor(node(to), 'source')
+    const curve = Math.max(48, Math.abs(a.x - b.x) / 2)
+    return [{ ...edge, path: `M ${a.x} ${a.y} C ${a.x + curve} ${a.y}, ${b.x - curve} ${b.y}, ${b.x} ${b.y}` }]
+  })
+})
+function focusCard(card: Card) {
+  if (!board.value || !surface.value) return
+  const { clientWidth: width, clientHeight: height } = surface.value
+  Object.assign(board.value, focusViewportForNode(node(card), { width, height }))
+  queueSave()
+}
+function connect(card: Card) {
+  if (!board.value) return
+  const from = connecting.value
+  connecting.value = from ? undefined : card.id
+  if (!from || from === card.id) return
+  const connections = (board.value.connections ??= [])
+  const existing = connections.findIndex((edge) => edge.from === from && edge.to === card.id)
+  if (existing >= 0) connections.splice(existing, 1)
+  else connections.push({ from, to: card.id })
+  queueSave()
+}
+function switchBoard(event: Event) {
+  void save()
+  active.value = (event.target as HTMLSelectElement).value
+  connecting.value = undefined
+  drag = undefined
+}
 let saveTimer: ReturnType<typeof setTimeout> | undefined
 async function save() {
   clearTimeout(saveTimer)
@@ -166,6 +245,7 @@ function createBoard() {
     scale: 1,
     cards: []
   })
+  connecting.value = undefined
   active.value = id
   void save()
 }
@@ -180,6 +260,7 @@ onMounted(async () => {
   }
 })
 onBeforeUnmount(() => {
+  resize.disconnect()
   if (saveTimer) {
     clearTimeout(saveTimer)
     void save()
@@ -202,6 +283,8 @@ function addCard(text = '', image?: string, videoThread?: string) {
 function remove(id: string) {
   if (board.value) {
     board.value.cards = board.value.cards.filter((c) => c.id !== id)
+    board.value.connections = board.value.connections?.filter((edge) => edge.from !== id && edge.to !== id)
+    if (connecting.value === id) connecting.value = undefined
     void save()
   }
 }
@@ -224,6 +307,9 @@ async function toggleAssets() {
     assets.value = records
       .flatMap((r) => r || [])
       .filter((r) => r.status === 'ready')
+      .flatMap((turn) => turn.images?.length
+        ? turn.images.map((image, index) => ({ ...turn, id: `${turn.id}:${index}`, image }))
+        : [turn])
       .reverse()
   } catch {
     error.value = t('studio.storageError')
@@ -280,7 +366,7 @@ function reset() {
 </script>
 <style scoped>
 .board-surface {
-  height: clamp(320px, 54vh, 680px);
+  height: max(340px, calc(100dvh - 18rem));
   touch-action: none;
   cursor: grab;
   background-image: radial-gradient(circle, rgb(148 163 184 / 45%) 1px, transparent 1px);
