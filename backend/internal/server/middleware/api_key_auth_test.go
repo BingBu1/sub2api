@@ -1427,6 +1427,39 @@ func TestAPIKeyAuthRejectsExhaustedBalance(t *testing.T) {
 	requireAPIKeyAuthError(t, w, "INSUFFICIENT_BALANCE", service.InsufficientUserBalanceMessage)
 }
 
+func TestAPIKeyAuthModelListWithExhaustedBalance(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		name, method, path, keyStatus string
+		wantStatus                    int
+	}{
+		{"versioned list", http.MethodGet, "/v1/models", service.StatusActive, http.StatusOK},
+		{"alias list", http.MethodGet, "/models", service.StatusActive, http.StatusOK},
+		{"chat still needs balance", http.MethodPost, "/v1/chat/completions", service.StatusActive, http.StatusForbidden},
+		{"model detail still needs balance", http.MethodGet, "/v1/models/example", service.StatusActive, http.StatusForbidden},
+		{"expired key cannot list", http.MethodGet, "/v1/models", service.StatusAPIKeyExpired, http.StatusForbidden},
+		{"disabled key cannot list", http.MethodGet, "/v1/models", service.StatusAPIKeyDisabled, http.StatusUnauthorized},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			user := &service.User{ID: 10, Role: service.RoleUser, Status: service.StatusActive, Balance: 0}
+			key := &service.APIKey{ID: 105, Key: "model-list-key", UserID: user.ID, User: user, Status: tc.keyStatus}
+			cfg := &config.Config{RunMode: config.RunModeStandard}
+			repo := &stubApiKeyRepo{getByKey: func(context.Context, string) (*service.APIKey, error) { return key, nil }}
+			keys := service.NewAPIKeyService(repo, nil, nil, nil, nil, nil, cfg)
+			router := newAuthTestRouter(keys, nil, cfg)
+			router.Handle(tc.method, tc.path, func(c *gin.Context) { c.Status(http.StatusOK) })
+			req := httptest.NewRequest(tc.method, tc.path, nil)
+			req.Header.Set("x-api-key", key.Key)
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+			require.Equal(t, tc.wantStatus, w.Code)
+			if tc.path == "/v1/chat/completions" {
+				requireAPIKeyAuthError(t, w, "INSUFFICIENT_BALANCE", service.InsufficientUserBalanceMessage)
+			}
+		})
+	}
+}
+
 func TestAPIKeyAuthOpenAIQuotaErrorFormat(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 

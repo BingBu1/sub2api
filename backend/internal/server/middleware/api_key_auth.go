@@ -290,12 +290,10 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 					AbortWithError(c, status, code, validateErr.Error())
 					return
 				}
-			} else {
-				// 非订阅模式 或 订阅模式但 subscriptionService 未注入：回退到余额检查
-				if apiKeyBalanceBelowAuthThreshold(apiKey.User.Balance, cfg) {
-					AbortWithError(c, 403, "INSUFFICIENT_BALANCE", service.InsufficientUserBalanceMessage)
-					return
-				}
+			} else if !isGatewayModelListRead(c.Request.Method, c.Request.URL.Path) &&
+				apiKeyBalanceBelowAuthThreshold(apiKey.User.Balance, cfg) {
+				AbortWithError(c, 403, "INSUFFICIENT_BALANCE", service.InsufficientUserBalanceMessage)
+				return
 			}
 		}
 
@@ -364,6 +362,12 @@ func isOpenAICompatibleAPIKeyRequest(c *gin.Context) bool {
 		}
 	}
 	return false
+}
+
+// Model selection is a read-only operation even when the account lacks funds.
+// Scope the exception to the exact collection routes, and keep key expiry and quota checks.
+func isGatewayModelListRead(method, path string) bool {
+	return method == http.MethodGet && (path == "/v1/models" || path == "/models")
 }
 
 func isAsyncImageTaskRead(method, path string) bool {

@@ -1,4 +1,5 @@
 export default {
+  chatInsufficientBalance: '账户余额不足。充值后即可发送聊天消息。',
   textChat: '聊天',
   history: '聊天记录',
   start: '有什么想聊的？',

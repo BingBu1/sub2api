@@ -1,4 +1,5 @@
 export default {
+  chatInsufficientBalance: 'Your balance is too low. Top up to send chat messages.',
   textChat: 'Chat',
   history: 'Chat history',
   start: 'What would you like to discuss?',
