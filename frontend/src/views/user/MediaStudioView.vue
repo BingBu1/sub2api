@@ -1,6 +1,6 @@
 <template>
   <AppLayout>
-    <main class="mx-auto max-w-6xl space-y-5" v-if="auth.user" :key="auth.user.id">
+    <main class="mx-auto max-w-screen-xl space-y-3" v-if="auth.user" :key="auth.user.id">
       <nav
         class="flex flex-wrap gap-1 border-b border-gray-200 dark:border-dark-700"
         :aria-label="t('studio.group')"

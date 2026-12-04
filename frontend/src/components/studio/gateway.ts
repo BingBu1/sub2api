@@ -31,52 +31,98 @@ export async function listModels(key: string, signal: AbortSignal): Promise<stri
     .map((item: { id: string }) => item.id)
     .filter((id: unknown) => typeof id === 'string')
 }
+export interface ImageOptions {
+  size?: string
+  quality?: string
+  count?: number
+}
+
 export async function generateImage(
   key: string,
   model: string,
   prompt: string,
-  previous: string | undefined,
-  signal: AbortSignal
+  previous: string | string[] | undefined,
+  signal: AbortSignal,
+  options: ImageOptions = {}
 ) {
-  let response: Response
-  if (previous) {
-    if (!safeImage(previous)) throw new Error('Invalid image URL')
-    if (safeRemote(previous)) {
-      response = await gateway('/v1/images/edits', key, signal, {
-        model,
-        prompt,
-        images: [{ image_url: previous }]
-      })
-    } else {
-      const blob = await (await fetch(previous, { signal })).blob()
-      const form = new FormData()
-      form.set('image', blob, 'image.' + blob.type.split('/')[1])
-      form.set('model', model)
-      form.set('prompt', prompt)
-      response = await gateway('/v1/images/edits', key, signal, form)
-    }
-  } else response = await gateway('/v1/images/generations', key, signal, { model, prompt, n: 1 })
-  const result = (await response.json()).data?.[0]
-  if (result?.b64_json) {
-    const mime = result.b64_json.startsWith('/9j/')
-      ? 'jpeg'
-      : result.b64_json.startsWith('UklGR')
-        ? 'webp'
-        : 'png'
-    const image = `data:image/${mime};base64,${result.b64_json}`
-    if (safeImage(image)) return image
+  const references = typeof previous === 'string' ? [previous] : previous || []
+  if (!references.every(safeImage)) throw new Error('Invalid image URL')
+  const parameters = {
+    model,
+    prompt,
+    ...(options.size ? { size: options.size } : {}),
+    ...(options.quality ? { quality: options.quality } : {}),
+    n: options.count ?? 1
   }
-  if (safeImage(result?.url)) return result.url as string
-  throw new Error('No supported image in response')
+  let response: Response
+  if (!references.length) response = await gateway('/v1/images/generations', key, signal, parameters)
+  else if (references.some(safeRemote) || /grok-imagine/i.test(model)) {
+    response = await gateway('/v1/images/edits', key, signal, {
+      ...parameters,
+      images: references.map((image_url) => ({ image_url }))
+    })
+  } else {
+    const form = new FormData()
+    for (const [field, value] of Object.entries(parameters)) form.set(field, String(value))
+    for (const [index, reference] of references.entries()) {
+      const blob = await (await fetch(reference, { signal })).blob()
+      form.append(references.length === 1 ? 'image' : 'image[]', blob, `image-${index}.${blob.type.split('/')[1]}`)
+    }
+    response = await gateway('/v1/images/edits', key, signal, form)
+  }
+  const results = (await response.json()).data as { b64_json?: string; url?: string }[] | undefined
+  const images = (results || []).flatMap((result) => {
+    if (result.b64_json) {
+      const mime = result.b64_json.startsWith('/9j/') ? 'jpeg' : result.b64_json.startsWith('UklGR') ? 'webp' : 'png'
+      const image = `data:image/${mime};base64,${result.b64_json}`
+      if (safeImage(image)) return [image]
+    }
+    return safeImage(result.url) ? [result.url] : []
+  })
+  if (!images.length) throw new Error('No supported image in response')
+  return images
 }
-const ark = (model: string) => /seedance/i.test(model)
+
+export const isSeedance = (model: string) => /seedance/i.test(model)
+export const isGrokVideo = (model: string) => /grok[-_ ]imagine[-_ ]video/i.test(model)
+
 function videoBase(model: string) {
-  return ark(model) ? '/api/v3/contents/generations/tasks' : '/v1/videos/generations'
+  return isSeedance(model) ? '/api/v3/contents/generations/tasks' : '/v1/videos/generations'
 }
-export async function submitVideo(key: string, model: string, prompt: string, signal: AbortSignal) {
-  const body = ark(model)
-    ? { model, content: [{ type: 'text', text: prompt }], duration: 5, resolution: '720p' }
-    : { model, prompt }
+
+export interface VideoOptions {
+  duration?: number
+  resolution?: string
+  ratio?: string
+  firstFrame?: string
+  referenceVideo?: string
+  referenceSeconds?: number
+}
+
+export async function submitVideo(
+  key: string, model: string, prompt: string, signal: AbortSignal, options: VideoOptions = {}
+) {
+  if (options.firstFrame && !safeImage(options.firstFrame)) throw new Error('Invalid image URL')
+  if (options.referenceVideo && !safeRemote(options.referenceVideo)) throw new Error('Invalid video URL')
+  const content: object[] = [{ type: 'text', text: prompt }]
+  if (options.firstFrame) {
+    content.push({ type: 'image_url', image_url: { url: options.firstFrame }, role: 'first_frame' })
+  }
+  if (options.referenceVideo) {
+    content.push({ type: 'video_url', video_url: { url: options.referenceVideo }, role: 'reference_video' })
+  }
+  const body = isSeedance(model)
+    ? {
+        model, content, duration: options.duration ?? 5, resolution: options.resolution ?? '720p',
+        ...(options.ratio ? { ratio: options.ratio } : {}),
+        ...(options.referenceVideo && /-discount$/i.test(model) ? { reference_video_seconds: options.referenceSeconds } : {})
+      }
+    : isGrokVideo(model)
+      ? {
+          model, prompt, duration: options.duration, resolution: options.resolution, aspect_ratio: options.ratio,
+          ...(options.firstFrame ? { image: { url: options.firstFrame } } : {})
+        }
+      : { model, prompt }
   const result = await (await gateway(videoBase(model), key, signal, body)).json()
   const id =
     result.request_id ||

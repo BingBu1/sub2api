@@ -1,54 +1,50 @@
 <template>
-  <section class="space-y-4">
-    <header>
-      <h1 class="text-2xl font-semibold">{{ t(`studio.${mode}`) }}</h1>
-      <p class="mt-1 text-sm text-gray-500">{{ t('studio.local') }}</p>
-    </header>
-    <div class="flex flex-wrap items-end gap-3">
-      <label class="min-w-40 flex-1 text-sm"
-        >{{ t('studio.key')
-        }}<select v-model="keyId" class="input mt-1 w-full" :disabled="busy">
-          <option v-for="k in keys" :key="k.id" :value="k.id">{{ k.name }}</option>
-        </select></label
-      >
-      <label class="min-w-48 flex-1 text-sm"
-        >{{ t('studio.model')
-        }}<input
-          v-model="model"
-          class="input mt-1 w-full"
-          list="studio-models"
-          :disabled="busy"
-          :placeholder="t('studio.modelHint')" /><datalist id="studio-models">
-          <option v-for="m in models" :key="m" :value="m" /></datalist
-      ></label>
-      <label class="min-w-32 flex-1 text-sm"
-        >{{ t('studio.thread')
-        }}<select v-model="thread" :disabled="busy" class="input mt-1 w-full">
-          <option v-for="id in threads" :key="id" :value="id">
-            {{ turns.find((turn) => turn.thread === id)?.prompt.slice(0, 32) || t('studio.newChatName') }}
-          </option>
-        </select></label
-      >
-      <button class="btn btn-secondary" :disabled="busy" @click="newThread">
+  <section class="studio-workspace" :class="{ 'studio-workspace-image': mode === 'image' }">
+    <aside v-if="mode === 'image'" class="studio-history" :aria-label="t('studio.history')">
+      <button type="button" class="btn btn-secondary w-full" :disabled="busy" @click="newThread">
         ＋ {{ t('studio.newChat') }}
       </button>
-    </div>
-    <p v-if="!loading && !keys.length" class="text-sm">
-      {{ t('studio.noKey') }}
-      <RouterLink class="text-primary-600 underline" to="/keys">{{ t('studio.manageKeys') }}</RouterLink>
-    </p>
-    <p v-if="modelWarning" role="status" class="text-sm text-gray-500">{{ t('studio.modelListError') }}</p>
-    <p v-if="error" role="alert" class="text-red-600">{{ error }}</p>
-    <p v-if="!visible.length" class="card p-8 text-center text-gray-500">
-      {{ t(loading ? 'studio.loading' : mode === 'image' ? 'studio.emptyImage' : 'studio.emptyVideo') }}
-    </p>
+      <h2 class="mt-4 text-xs font-semibold text-gray-500">{{ t('studio.history') }}</h2>
+      <ul class="mt-2 max-h-28 space-y-1 overflow-y-auto lg:max-h-none">
+        <li v-for="id in threads" :key="id" class="min-w-0">
+          <button
+            type="button" class="w-full truncate rounded-lg px-3 py-2 text-left text-sm"
+            :class="id === thread ? 'bg-primary-50 font-semibold dark:bg-primary-900/30' : 'hover:bg-gray-100 dark:hover:bg-dark-800'"
+            :aria-current="id === thread ? 'true' : undefined" :disabled="busy" @click="thread = id"
+          >{{ threadTitle(id) }}</button>
+        </li>
+      </ul>
+      <p class="mt-auto pt-4 text-xs text-gray-500">{{ t('studio.local') }}</p>
+    </aside>
+    <div class="flex min-h-0 min-w-0 flex-col">
+      <header class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 px-4 py-3 dark:border-dark-700">
+        <h1 class="font-semibold">{{ t(`studio.${mode}`) }}</h1>
+        <div v-if="mode === 'video'" class="flex min-w-0 flex-wrap gap-2">
+          <select v-model="thread" class="input w-auto max-w-48" :aria-label="t('studio.thread')" :disabled="busy">
+            <option v-for="id in threads" :key="id" :value="id">{{ threadTitle(id) }}</option>
+          </select>
+          <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="newThread">＋ {{ t('studio.newChat') }}</button>
+        </div>
+      </header>
+      <div ref="transcript" class="studio-transcript" @scroll="trackScroll">
+        <div v-if="!visible.length" class="mx-auto grid h-full min-h-48 w-full max-w-3xl content-center justify-items-start gap-3 py-6">
+          <span class="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-50 text-xl text-primary-600 dark:bg-primary-900/30" aria-hidden="true">{{ mode === 'image' ? '◇' : '▷' }}</span>
+          <h2 class="text-2xl font-semibold sm:text-3xl">{{ t(mode === 'image' ? 'studio.imageWelcome' : 'studio.videoWelcome') }}</h2>
+          <p class="max-w-xl text-sm leading-relaxed text-gray-500">{{ t(mode === 'image' ? 'studio.emptyImage' : 'studio.emptyVideo') }}</p>
+          <div class="flex flex-wrap gap-2">
+            <button v-for="idea in ideas" :key="idea" type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="prompt = t(`studio.${idea}Prompt`)">
+              {{ t(`studio.${idea}`) }}
+            </button>
+          </div>
+        </div>
+        <div v-else class="mx-auto w-full max-w-3xl space-y-3 py-4">
     <article v-for="turn in visible" :key="turn.id" class="card space-y-3 p-4">
       <p class="whitespace-pre-wrap break-words font-medium">{{ turn.prompt }}</p>
       <p class="text-xs text-gray-500">{{ turn.model }} · {{ t(`studio.${turn.status}`) }}</p>
       <p v-if="turn.error" class="break-words text-sm text-red-600">{{ turn.error }}</p>
       <img
-        v-if="turn.image"
-        :src="turn.image"
+        v-for="(image, index) in turn.images || (turn.image ? [turn.image] : [])" :key="index"
+        :src="image"
         :alt="t('studio.imageResult')"
         class="max-h-96 max-w-full rounded-lg object-contain"
         referrerpolicy="no-referrer"
@@ -89,66 +85,121 @@
         >
       </template>
     </article>
-    <form class="card space-y-3 p-4" @submit.prevent="send">
-      <label class="block text-sm font-medium"
-        >{{ t('studio.prompt')
-        }}<textarea
-          v-model="prompt"
-          required
-          maxlength="12000"
-          rows="3"
-          class="input mt-2 w-full"
-          :disabled="busy || loading"
-        />
-      </label>
-      <div v-if="mode === 'image'" class="flex flex-wrap items-center gap-3 text-sm">
-        <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="picker?.click()">
-          {{ t('studio.reference') }}</button
-        ><input
-          ref="picker"
-          type="file"
-          hidden
-          accept="image/png,image/jpeg,image/webp,image/gif"
-          @change="attach"
-        />
-        <template v-if="reference"
-          ><img :src="reference" class="h-12 w-12 rounded object-cover" alt="" /><button
-            type="button"
-            :aria-label="t('studio.clearRef')"
-            @click="reference = ''"
-          >
-            ×
-          </button></template
-        >
-        <label v-else-if="lastImage"
-          ><input v-model="withContext" type="checkbox" /> {{ t('studio.usePrevious') }}</label
-        >
+        </div>
       </div>
-      <label v-else-if="visible.length" class="block text-sm"
-        ><input v-model="withContext" type="checkbox" /> {{ t('studio.continueVideo') }}</label
-      >
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <span class="text-sm text-gray-500"
-          >{{ t('studio.billing') }}
-          {{ mode === 'video' && /seedance/i.test(model) ? t('studio.seedanceHint') : '' }}</span
-        ><button
-          class="btn btn-primary"
-          :disabled="!loaded || busy || !key || !prompt.trim() || !model.trim()"
+      <div class="border-t border-gray-200 px-3 pb-3 pt-2 dark:border-dark-700 sm:px-4">
+        <form
+          class="card mx-auto max-w-3xl space-y-3 p-3" @submit.prevent="send"
+          @dragover.prevent="supportsReferences && !busy"
+          @drop.prevent="attachFiles($event.dataTransfer?.files)" @paste="pasteFiles"
         >
-          {{ t(busy ? 'studio.sending' : 'studio.send') }}
-        </button>
+          <div class="grid grid-cols-2 items-start gap-2" :class="mode === 'video' && videoControls ? 'sm:grid-cols-5' : ''">
+            <label class="min-w-0 text-xs">{{ t(mode === 'video' ? 'studio.videoKey' : 'studio.key') }}
+              <select v-model="keyId" class="input mt-1 w-full" :disabled="busy || loading">
+                <option v-for="k in keys" :key="k.id" :value="k.id">{{ mode === 'video' && k.group?.name && k.group.name !== k.name ? `${k.group.name} · ${k.name}` : k.name }}</option>
+              </select>
+            </label>
+            <label class="min-w-0 text-xs">{{ t('studio.model') }}
+              <select v-if="!manualModel" v-model="model" class="input mt-1 w-full" :disabled="busy || fetchingModels">
+                <option v-if="!models.length" value="">{{ t(fetchingModels ? 'studio.loading' : 'studio.modelHint') }}</option>
+                <option v-for="id in models" :key="id" :value="id">{{ id }}</option>
+              </select>
+              <input v-else v-model="model" class="input mt-1 w-full" :disabled="busy" :placeholder="t('studio.modelHint')" />
+            </label>
+            <template v-if="mode === 'video' && videoControls">
+              <label class="min-w-0 text-xs">{{ t('studio.resolution') }}
+                <select v-model="resolution" class="input mt-1 w-full" :disabled="busy">
+                  <option v-for="value in resolutions" :key="value">{{ value }}</option>
+                </select>
+              </label>
+              <label class="min-w-0 text-xs">{{ t('studio.duration') }}
+                <select v-model.number="duration" class="input mt-1 w-full" :disabled="busy">
+                  <option v-for="value in durations" :key="value" :value="value">{{ t('studio.seconds', { value }) }}</option>
+                </select>
+              </label>
+              <label class="min-w-0 text-xs">{{ t('studio.aspectRatio') }}
+                <select v-model="ratio" class="input mt-1 w-full" :disabled="busy">
+                  <option v-for="value in ratios" :key="value">{{ value }}</option>
+                </select>
+              </label>
+            </template>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <p v-if="!loading && !keys.length" class="text-gray-500">
+              {{ t('studio.noKey') }} <RouterLink class="text-primary-600 underline" to="/keys">{{ t('studio.manageKeys') }}</RouterLink>
+            </p>
+            <p v-else-if="modelWarning" role="status" class="text-gray-500">{{ t('studio.modelListError') }}</p>
+            <div v-if="key" class="ml-auto flex flex-wrap gap-3 text-primary-600 dark:text-primary-400">
+              <button v-if="models.length" type="button" class="underline" :disabled="busy" @click="toggleModel">{{ t(manualModel ? 'studio.modelList' : 'studio.manualModel') }}</button>
+              <button type="button" class="underline" :disabled="busy || fetchingModels" @click="modelRefresh++">{{ t('studio.refreshModels') }}</button>
+            </div>
+          </div>
+          <div v-if="mode === 'video' && videoControls" class="flex flex-wrap gap-2 border-t border-gray-200 pt-2 dark:border-dark-700">
+            <button v-for="kind in videoModes" :key="kind" type="button" class="btn btn-sm" :class="videoMode === kind ? 'btn-primary' : 'btn-secondary'" :aria-pressed="videoMode === kind" :disabled="busy" @click="videoMode = kind">
+              {{ t(`studio.${kind}`) }}
+            </button>
+          </div>
+          <div v-if="supportsReferences" class="flex flex-wrap items-center gap-2 text-xs">
+            <button type="button" class="btn btn-secondary btn-sm" :disabled="busy || attaching || references.length >= referenceLimit" @click="picker?.click()">
+              ＋ {{ t(mode === 'image' ? 'studio.addImages' : 'studio.firstFrame') }}
+            </button>
+            <input ref="picker" type="file" hidden :multiple="mode === 'image'" accept="image/png,image/jpeg,image/webp,image/gif" @change="selectFiles" />
+            <span class="text-gray-500">{{ references.length }}/{{ referenceLimit }} · {{ t('studio.imageDropHint') }}</span>
+            <div v-for="(image, index) in references" :key="index" class="relative">
+              <img :src="image" alt="" class="h-10 w-10 rounded object-cover" />
+              <button type="button" class="absolute -right-1 -top-1 rounded-full bg-gray-900 px-1 text-white" :aria-label="t('studio.clearRef')" :disabled="busy || attaching" @click="references.splice(index, 1)">×</button>
+            </div>
+            <label v-if="mode === 'image' && !references.length && lastImage" class="flex items-center gap-1">
+              <input v-model="withContext" type="checkbox" :disabled="busy" /> {{ t('studio.usePrevious') }}
+            </label>
+          </div>
+          <div v-if="mode === 'video' && seedance && videoMode === 'videoReference'" class="grid gap-2 sm:grid-cols-2">
+            <label class="text-xs">{{ t('studio.referenceVideoURL') }}
+              <input v-model.trim="videoURL" class="input mt-1 w-full" type="url" placeholder="https://…" required :disabled="busy" />
+            </label>
+            <label v-if="discount" class="text-xs">{{ t('studio.referenceSeconds') }}
+              <input v-model.number="referenceSeconds" class="input mt-1 w-full" type="number" min="0.01" max="3600" step="any" required :disabled="busy" />
+            </label>
+          </div>
+          <label v-if="mode === 'video' && visible.length" class="flex items-center gap-1 text-xs">
+            <input v-model="withContext" type="checkbox" :disabled="busy" /> {{ t('studio.continueVideo') }}
+          </label>
+          <textarea v-model="prompt" required maxlength="12000" rows="3" class="input w-full" :aria-label="t('studio.prompt')" :placeholder="t(mode === 'image' ? 'studio.emptyImage' : 'studio.emptyVideo')" :disabled="busy || loading" @keydown="promptKeydown" />
+          <p v-if="error" role="alert" class="break-words text-sm text-red-600 dark:text-red-400">{{ error }}</p>
+          <div class="flex flex-wrap items-end gap-2 border-t border-gray-200 pt-2 dark:border-dark-700">
+            <template v-if="mode === 'image' && imageControls">
+              <label class="min-w-28 flex-1 text-xs">{{ t('studio.imageSize') }}
+                <select v-model="imageSize" class="input mt-1 w-full" :disabled="busy">
+                  <option value="">{{ t('studio.automatic') }}</option>
+                  <option value="1024x1024">1:1 (1024×1024)</option><option value="1536x1024">3:2 (1536×1024)</option><option value="1024x1536">2:3 (1024×1536)</option>
+                </select>
+              </label>
+              <label v-if="gptImage" class="text-xs">{{ t('studio.quality') }}
+                <select v-model="imageQuality" class="input mt-1 w-full" :disabled="busy">
+                  <option value="">{{ t('studio.automatic') }}</option>
+                  <option value="low">{{ t('studio.low') }}</option><option value="medium">{{ t('studio.medium') }}</option><option value="high">{{ t('studio.high') }}</option>
+                </select>
+              </label>
+              <label class="text-xs">{{ t('studio.imageCount') }}
+                <select v-model.number="imageCount" class="input mt-1 w-full" :disabled="busy"><option v-for="n in 3" :key="n" :value="n">{{ n }}</option></select>
+              </label>
+            </template>
+            <button class="btn btn-primary ml-auto" :disabled="!canSend">{{ t(busy ? 'studio.sending' : mode === 'video' ? 'studio.generateVideo' : 'studio.send') }}</button>
+          </div>
+        </form>
+        <p class="mx-auto mt-2 max-w-3xl text-xs text-gray-500">{{ t('studio.billing') }} {{ mode === 'video' && discount ? t('studio.estimatedVideo') : '' }}</p>
       </div>
-    </form>
+    </div>
   </section>
 </template>
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { list } from '@/api/keys'
 import type { ApiKey } from '@/types'
-import { readItems, saveItem, type Mode, type Turn } from './storage'
-import { checkVideo, generateImage, listModels, loadVideo, submitVideo, uploadedImage } from './gateway'
+import { readItems, saveItem, safeRemote, type Mode, type Turn } from './storage'
+import { checkVideo, generateImage, isGrokVideo, isSeedance, listModels, loadVideo, submitVideo, uploadedImage } from './gateway'
 const props = defineProps<{ owner: number; mode: Mode }>()
 const route = useRoute(),
   { t } = useI18n()
@@ -161,16 +212,82 @@ const turns = ref<Turn[]>([]),
   model = ref(''),
   models = ref<string[]>([])
 const visible = computed(() => turns.value.filter((turn) => turn.thread === thread.value))
-const threads = computed(() => Array.from(new Set([thread.value, ...turns.value.map((turn) => turn.thread)])))
-const lastImage = computed(() => [...visible.value].reverse().find((turn) => turn.image)?.image)
-const withContext = ref(true),
-  reference = ref(''),
-  picker = ref<HTMLInputElement>()
-const loading = ref(true),
-  loaded = ref(false),
-  busy = ref(false),
-  modelWarning = ref(false),
-  error = ref('')
+const threads = computed(() => Array.from(new Set([thread.value, ...turns.value.map((turn) => turn.thread).reverse()])))
+function threadTitle(id: string) {
+  return turns.value.find((turn) => turn.thread === id)?.prompt.slice(0, 32) || t('studio.newChatName')
+}
+const lastImage = computed(() => [...visible.value].reverse().flatMap((turn) => turn.images || (turn.image ? [turn.image] : []))[0])
+const withContext = ref(true)
+const references = ref<string[]>([])
+const picker = ref<HTMLInputElement>()
+const attaching = ref(false)
+const transcript = ref<HTMLElement>()
+let following = true
+function trackScroll() {
+  const el = transcript.value
+  if (el) following = el.scrollHeight - el.clientHeight - el.scrollTop < 64
+}
+watch(visible, async () => {
+  await nextTick()
+  if (following && transcript.value) transcript.value.scrollTop = transcript.value.scrollHeight
+}, { deep: true })
+const loading = ref(true)
+const loaded = ref(false)
+const busy = ref(false)
+const modelWarning = ref(false)
+const fetchingModels = ref(false)
+const manualModel = ref(false)
+const modelRefresh = ref(0)
+const error = ref('')
+const ideas = computed(() => props.mode === 'image' ? ['productPhoto', 'illustration', 'landscape'] : ['productShot', 'cinematic'])
+const imageSize = ref('')
+const imageQuality = ref('')
+const imageCount = ref(1)
+const gptImage = computed(() => /gpt-image/i.test(model.value))
+const imageControls = computed(() => gptImage.value || /grok-imagine/i.test(model.value))
+const seedance = computed(() => isSeedance(model.value))
+const discount = computed(() => seedance.value && /-discount$/i.test(model.value))
+const grok = computed(() => isGrokVideo(model.value))
+const videoControls = computed(() => seedance.value || grok.value)
+const resolutions = computed(() => discount.value ? ['720p', '1080p'] : ['480p', '720p'])
+const durations = computed(() => {
+  const max = discount.value && /2\.5/.test(model.value) ? 30 : seedance.value ? 15 : 10
+  const min = seedance.value ? 4 : 1
+  return Array.from({ length: max - min + 1 }, (_, i) => min + i)
+})
+const ratios = computed(() => discount.value ? ['16:9', '9:16'] : ['16:9', '9:16', '1:1', '4:3', '3:4'])
+const resolution = ref('720p'), duration = ref(5), ratio = ref('16:9')
+const videoMode = ref<'textVideo' | 'firstFrame' | 'videoReference'>('textVideo')
+const videoModes = computed(() => seedance.value
+  ? (['textVideo', 'firstFrame', 'videoReference'] as const)
+  : (['textVideo', 'firstFrame'] as const))
+const videoURL = ref('')
+const referenceSeconds = ref<number | string>('')
+const supportsReferences = computed(() => props.mode === 'image' || (videoControls.value && videoMode.value === 'firstFrame'))
+const referenceLimit = computed(() => props.mode === 'image' ? 3 : 1)
+const canSend = computed(() => {
+  if (!loaded.value || loading.value || fetchingModels.value || busy.value || attaching.value || !key.value || !prompt.value.trim() || !model.value.trim()) return false
+  if (props.mode !== 'video' || !videoControls.value) return true
+  if (videoMode.value === 'firstFrame') return references.value.length === 1
+  if (videoMode.value !== 'videoReference') return true
+  const seconds = Number(referenceSeconds.value)
+  return safeRemote(videoURL.value) && (!discount.value || (seconds > 0 && seconds <= 3600))
+})
+watch(model, () => {
+  videoMode.value = 'textVideo'
+  if (!resolutions.value.includes(resolution.value)) resolution.value = '720p'
+  if (!durations.value.includes(duration.value)) duration.value = 5
+  if (!ratios.value.includes(ratio.value)) ratio.value = '16:9'
+})
+function toggleModel() {
+  manualModel.value = !manualModel.value
+  if (!manualModel.value && !models.value.includes(model.value)) model.value = models.value[0] || ''
+}
+function promptKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return
+  event.preventDefault()
+  void send()
+}
 const videos = ref<Record<string, { url: string; extension?: string }>>({}),
   checking = ref(new Set<string>())
 const lifetime = new AbortController()
@@ -181,15 +298,21 @@ function newThread() {
 }
 watch(thread, () => {
   prompt.value = ''
-  reference.value = ''
+  references.value = []
+  videoURL.value = ''
+  referenceSeconds.value = ''
   withContext.value = true
+  following = true
 })
-watch(key, async (selected, _, cleanup) => {
+watch([key, modelRefresh], async ([selected], [previous], cleanup) => {
   const request = new AbortController()
   cleanup(() => request.abort())
+  const current = previous?.id === selected?.id ? model.value : ''
   models.value = []
-  model.value = ''
+  model.value = current
   modelWarning.value = false
+  fetchingModels.value = !!selected
+  manualModel.value = false
   if (!selected) return
   try {
     const ids = await listModels(selected.key, request.signal)
@@ -197,9 +320,15 @@ watch(key, async (selected, _, cleanup) => {
     const pattern =
       props.mode === 'video' ? /video|seedance|hailuo|veo/i : /image|imagine|banana|imagen|绘图|生图/i
     models.value = ids.filter((id) => pattern.test(id) && (props.mode !== 'image' || !/video/i.test(id)))
-    if (!model.value && models.value.length) model.value = models.value[0]
+    manualModel.value = !models.value.length
+    model.value = models.value.includes(current) ? current : models.value[0] || current
   } catch {
-    if (!request.signal.aborted) modelWarning.value = true
+    if (!request.signal.aborted) {
+      modelWarning.value = true
+      manualModel.value = true
+    }
+  } finally {
+    if (!request.signal.aborted) fetchingModels.value = false
   }
 })
 async function save(turn: Turn) {
@@ -247,25 +376,49 @@ onBeforeUnmount(() => {
   clearInterval(timer)
   Object.values(videos.value).forEach((url) => URL.revokeObjectURL(url.url))
 })
-async function attach(e: Event) {
-  const input = e.target as HTMLInputElement,
-    file = input.files?.[0]
+function selectFiles(event: Event) {
+  const input = event.target as HTMLInputElement
+  const files = Array.from(input.files || [])
   input.value = ''
-  if (!file) return
+  void attachFiles(files)
+}
+function pasteFiles(event: ClipboardEvent) {
+  if (!supportsReferences.value || !event.clipboardData?.files.length) return
+  event.preventDefault()
+  void attachFiles(event.clipboardData.files)
+}
+async function attachFiles(files?: ArrayLike<File>) {
+  if (!files?.length || !supportsReferences.value || busy.value || attaching.value) return
+  const activeThread = thread.value
+  const kind = videoMode.value
+  attaching.value = true
+  error.value = ''
   try {
-    reference.value = await uploadedImage(file)
+    const imported = await Promise.all(Array.from(files)
+      .slice(0, referenceLimit.value - references.value.length)
+      .map(uploadedImage))
+    if (thread.value === activeThread && kind === videoMode.value && !lifetime.signal.aborted) {
+      references.value.push(...imported)
+    }
   } catch {
     error.value = t('studio.imageFile')
+  } finally {
+    attaching.value = false
   }
 }
 async function send() {
-  const selected = key.value,
-    text = prompt.value.trim(),
-    modelId = model.value.trim()
-  if (!selected || !text || !modelId || busy.value || !loaded.value) return
+  const selected = key.value, text = prompt.value.trim(), modelId = model.value.trim()
+  if (!selected || !canSend.value) return
   busy.value = true
+  following = true
   error.value = ''
-  const prev = reference.value || (withContext.value ? lastImage.value : undefined)
+  const previous = references.value.length ? [...references.value] : (withContext.value ? lastImage.value : undefined)
+  const videoOptions = {
+    duration: duration.value, resolution: resolution.value, ratio: ratio.value,
+    firstFrame: videoMode.value === 'firstFrame' ? references.value[0] : undefined,
+    referenceVideo: videoMode.value === 'videoReference' ? videoURL.value : undefined,
+    referenceSeconds: Number(referenceSeconds.value)
+  }
   const context =
     withContext.value && props.mode === 'video'
       ? visible.value
@@ -291,19 +444,24 @@ async function send() {
   }
   try {
     if (props.mode === 'image') {
-      turn.image = await generateImage(selected.key, modelId, text, prev, lifetime.signal)
+      turn.images = await generateImage(selected.key, modelId, text, previous, lifetime.signal, imageControls.value ? {
+        size: imageSize.value, quality: gptImage.value ? imageQuality.value : undefined, count: imageCount.value
+      } : undefined)
       turn.status = 'ready'
     } else {
       turn.task = await submitVideo(
         selected.key,
         modelId,
         context ? `${context}\n${text}` : text,
-        lifetime.signal
+        lifetime.signal,
+        videoControls.value ? videoOptions : undefined
       )
       turn.status = 'pending'
     }
     prompt.value = ''
-    reference.value = ''
+    references.value = []
+    videoURL.value = ''
+    referenceSeconds.value = ''
   } catch (e) {
     if (!lifetime.signal.aborted) {
       turn.status = 'failed'
@@ -355,3 +513,32 @@ async function preview(turn: Turn) {
   }
 }
 </script>
+<style scoped>
+.studio-workspace {
+  display: grid;
+  min-width: 0;
+  border: 1px solid rgb(148 163 184 / 25%);
+  border-radius: 0.75rem;
+  overflow: hidden;
+}
+.studio-history {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0.75rem;
+  border-bottom: 1px solid rgb(148 163 184 / 25%);
+  background: rgb(148 163 184 / 6%);
+}
+.studio-transcript {
+  flex: 1;
+  min-height: 13rem;
+  padding: 0 1rem;
+  overflow-y: auto;
+}
+@media (min-width: 1024px) {
+  .studio-workspace { height: max(39rem, calc(100dvh - 10rem)); grid-template-rows: minmax(0, 1fr); }
+  .studio-workspace-image { grid-template-columns: 13rem minmax(0, 1fr); }
+  .studio-history { min-height: 0; border-bottom: 0; border-right: 1px solid rgb(148 163 184 / 25%); }
+  .studio-transcript { min-height: 0; }
+}
+</style>

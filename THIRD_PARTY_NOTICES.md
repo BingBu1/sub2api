@@ -23,3 +23,12 @@ frontend with the existing frontend build commands, then build the server
 from `backend` with `go build -tags embed ./cmd/server`. Keep the local
 `backend/third_party/glebarez-go-sqlite` adapter in source distributions: it reuses
 Sub2API's modernc SQLite driver to avoid duplicate SQL driver registration.
+
+# Infinite Canvas geometry
+
+The Zipkiwi canvas adapts the viewport focus and connection anchor geometry from
+`packages/workbench/src/lib/canvas/canvas-node-geometry.ts` in
+https://github.com/basketikun/infinite-canvas at commit
+`a848b4694c81409992bff6950a188a8c97ec6e1b`.
+Copyright (c) 2026 basketikun. The MIT license is included at
+`LICENSES/infinite-canvas-MIT.txt`.
