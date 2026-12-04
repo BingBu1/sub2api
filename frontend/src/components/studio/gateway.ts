@@ -1,0 +1,123 @@
+import { asDataURL, safeImage, safeRemote, type Turn } from './storage'
+
+export async function gateway(path: string, key: string, signal: AbortSignal, body?: FormData | object) {
+  const headers = new Headers({ Authorization: `Bearer ${key}` })
+  let payload: BodyInit | undefined
+  if (body instanceof FormData) payload = body
+  else if (body) {
+    headers.set('Content-Type', 'application/json')
+    payload = JSON.stringify(body)
+  }
+  const response = await fetch(path, {
+    method: body ? 'POST' : 'GET',
+    body: payload,
+    headers,
+    signal,
+    redirect: 'error',
+    credentials: 'omit'
+  })
+  if (!response.ok) {
+    const detail = await response.json().catch(() => ({}))
+    throw new Error(
+      String(detail?.error?.message || detail?.message || `HTTP ${response.status}`).slice(0, 350)
+    )
+  }
+  return response
+}
+export async function listModels(key: string, signal: AbortSignal): Promise<string[]> {
+  const result = await (await gateway('/v1/models', key, signal)).json()
+  return (result.data || [])
+    .map((item: { id: string }) => item.id)
+    .filter((id: unknown) => typeof id === 'string')
+}
+export async function generateImage(
+  key: string,
+  model: string,
+  prompt: string,
+  previous: string | undefined,
+  signal: AbortSignal
+) {
+  let response: Response
+  if (previous) {
+    if (!safeImage(previous)) throw new Error('Invalid image URL')
+    if (safeRemote(previous)) {
+      response = await gateway('/v1/images/edits', key, signal, {
+        model,
+        prompt,
+        images: [{ image_url: previous }]
+      })
+    } else {
+      const blob = await (await fetch(previous, { signal })).blob()
+      const form = new FormData()
+      form.set('image', blob, 'image.' + blob.type.split('/')[1])
+      form.set('model', model)
+      form.set('prompt', prompt)
+      response = await gateway('/v1/images/edits', key, signal, form)
+    }
+  } else response = await gateway('/v1/images/generations', key, signal, { model, prompt, n: 1 })
+  const result = (await response.json()).data?.[0]
+  if (result?.b64_json) {
+    const mime = result.b64_json.startsWith('/9j/')
+      ? 'jpeg'
+      : result.b64_json.startsWith('UklGR')
+        ? 'webp'
+        : 'png'
+    const image = `data:image/${mime};base64,${result.b64_json}`
+    if (safeImage(image)) return image
+  }
+  if (safeImage(result?.url)) return result.url as string
+  throw new Error('No supported image in response')
+}
+const ark = (model: string) => /seedance/i.test(model)
+function videoBase(model: string) {
+  return ark(model) ? '/api/v3/contents/generations/tasks' : '/v1/videos/generations'
+}
+export async function submitVideo(key: string, model: string, prompt: string, signal: AbortSignal) {
+  const body = ark(model)
+    ? { model, content: [{ type: 'text', text: prompt }], duration: 5, resolution: '720p' }
+    : { model, prompt }
+  const result = await (await gateway(videoBase(model), key, signal, body)).json()
+  const id =
+    result.request_id ||
+    result.id ||
+    result.task_id ||
+    result.data?.request_id ||
+    result.data?.id ||
+    result.data?.task_id
+  if (typeof id !== 'string' || !id.trim() || id === '.' || id === '..')
+    throw new Error('No valid video task ID')
+  return id
+}
+function taskPath(turn: Turn) {
+  return `${videoBase(turn.model)}/${encodeURIComponent(turn.task!)}`
+}
+export async function checkVideo(key: string, turn: Turn, signal: AbortSignal) {
+  const result = await (await gateway(taskPath(turn), key, signal)).json()
+  const status = String(result.status || result.data?.status || '').toLowerCase()
+  const url = result.content?.video_url || result.video?.url || result.video_url
+  if (['succeeded', 'completed', 'done', 'success'].includes(status))
+    return { status: 'ready' as const, remoteVideo: safeRemote(url) ? url : undefined }
+  if (['failed', 'cancelled', 'canceled', 'expired', 'error'].includes(status))
+    return { status: 'failed' as const, error: String(result.error?.message || status) }
+  return { status: 'pending' as const }
+}
+export async function loadVideo(key: string, turn: Turn, signal: AbortSignal) {
+  let response: Response
+  if (safeRemote(turn.remoteVideo)) {
+    // A provider's signed URL never receives a Zipkiwi credential.
+    response = await fetch(turn.remoteVideo, { credentials: 'omit', referrerPolicy: 'no-referrer', signal })
+    if (!response.ok) throw new Error('HTTP ' + response.status)
+  } else response = await gateway(taskPath(turn) + '/content', key, signal)
+  const blob = await response.blob()
+  if (!blob.size || (!blob.type.startsWith('video/') && blob.type !== 'application/octet-stream'))
+    throw new Error('Invalid video content')
+  return {
+    url: URL.createObjectURL(blob.type.startsWith('video/') ? blob : blob.slice(0, blob.size, 'video/mp4')),
+    extension: blob.type.includes('webm') ? 'webm' : blob.type.includes('quicktime') ? 'mov' : 'mp4'
+  }
+}
+export async function uploadedImage(file: File) {
+  if (file.size > 12 * 1024 * 1024 || !/^image\/(png|jpeg|webp|gif)$/.test(file.type))
+    throw new Error('imageFile')
+  return asDataURL(file)
+}
