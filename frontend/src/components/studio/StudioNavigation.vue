@@ -36,6 +36,7 @@
         ><Icon :name="item.icon" size="sm" />{{ t(`studio.${item.mode}`) }}</RouterLink
       >
     </div>
+    <hr class="mx-2 my-3 border-0 border-t border-gray-300 dark:border-dark-600" />
   </div>
 </template>
 <script setup lang="ts">

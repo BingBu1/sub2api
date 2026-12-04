@@ -44,6 +44,8 @@ export default {
   imageFile: 'Choose a PNG, JPEG, WebP or GIF up to 12 MB.',
   key: 'Billing API key',
   model: 'Model',
+  manualModel: 'Enter a model manually',
+  modelList: 'Choose from the group list',
   modelHint: 'Choose or enter an allowed model',
   modelListError: 'Model list unavailable. You can enter a model name.',
   noKey: 'No active API key available.',
