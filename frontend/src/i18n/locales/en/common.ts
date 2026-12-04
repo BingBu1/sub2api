@@ -232,6 +232,7 @@ export default {
     channelStatus: 'Channel Status',
     pelicanShowcase: 'Pelican Showcase',
     supportTickets: 'Support Tickets',
+    contactSupport: 'Contact Support',
     riskControl: 'Risk Control',
     securityAudit: 'Security Audit',
     contentModeration: 'Content Moderation',

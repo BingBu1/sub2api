@@ -100,6 +100,7 @@ import Select from '@/components/common/Select.vue'
 import Icon from '@/components/icons/Icon.vue'
 import type { Column } from '@/components/common/types'
 import TicketStatusBadge from '@/features/support-tickets/TicketStatusBadge.vue'
+import { useSupportTicketUpdates } from '@/features/support-tickets/useSupportTicketUpdates'
 import { supportTicketErrorMessage } from '@/features/support-tickets/supportTickets'
 import { getAdminSummary, listTickets, type SupportTicket, type SupportTicketStatusFilter } from '@/api/supportTickets'
 import { useAppStore } from '@/stores/app'
@@ -120,6 +121,9 @@ const category = ref('')
 const keyword = ref('')
 const categories = ref<string[]>([])
 const loading = ref(false)
+let loadGeneration = 0
+let reading = false
+let refreshPending = false
 let keywordTimer: ReturnType<typeof setTimeout> | undefined
 
 const columns = computed<Column[]>(() => [
@@ -145,7 +149,18 @@ const categoryOptions = computed(() => [
 ])
 
 async function load() {
-  loading.value = true
+  return loadTickets(false)
+}
+
+async function loadTickets(quiet: boolean) {
+  if (quiet && reading) {
+    refreshPending = true
+    return
+  }
+  refreshPending = false
+  reading = true
+  const generation = ++loadGeneration
+  if (!quiet) loading.value = true
   try {
     const [list, summary] = await Promise.all([
       listTickets({
@@ -157,14 +172,19 @@ async function load() {
       }),
       getAdminSummary(),
     ])
+    if (generation !== loadGeneration) return
     tickets.value = list.items
     total.value = list.total
     categories.value = summary.categories
     ticketStore.setAdminPending(summary.pending_count)
   } catch (err) {
-    appStore.showError(supportTicketErrorMessage(err, t, 'supportTickets.loadFailed'))
+    if (!quiet && generation === loadGeneration) appStore.showError(supportTicketErrorMessage(err, t, 'supportTickets.loadFailed'))
   } finally {
-    loading.value = false
+    if (generation === loadGeneration) {
+      loading.value = false
+      reading = false
+      if (refreshPending) void loadTickets(true)
+    }
   }
 }
 
@@ -195,6 +215,8 @@ function openTicket(row: SupportTicket) {
 watch([status, category], reload)
 onMounted(load)
 onBeforeUnmount(() => {
+  ++loadGeneration
   if (keywordTimer) clearTimeout(keywordTimer)
 })
+useSupportTicketUpdates('admin', () => { void loadTickets(true) })
 </script>

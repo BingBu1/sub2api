@@ -2,9 +2,9 @@
 export default {
   supportTickets: {
     title: '网站工单',
-    description: '遇到问题可以在这里提交工单，管理员会在这里回复你。',
+    description: '发起对话，向客服说明你遇到的问题。',
     adminDescription: '查看和回复用户提交的工单。',
-    newTicket: '提交工单',
+    newTicket: '发起对话',
     refresh: '刷新',
     status: {
       pending: '待处理',
@@ -27,14 +27,14 @@ export default {
       updated: '最后更新',
     },
     noCategory: '未分类',
-    empty: '还没有工单',
-    emptyHint: '有问题可以点「提交工单」，管理员回复后这里会出现红点。',
+    empty: '还没有客服对话',
+    emptyHint: '点击「发起对话」向客服留言。',
     adminEmpty: '没有符合条件的工单',
     unread: '有新回复',
     newFromUser: '用户有新消息',
     messageCount: '{count} 条消息',
     form: {
-      title: '提交工单',
+      title: '发起对话',
       category: '分类',
       categoryPlaceholder: '选择分类',
       subject: '标题',
@@ -69,7 +69,7 @@ export default {
       closedByYou: '你已关闭这张工单。',
       closedBySupport: '客服已关闭这张工单。',
       closedHintUser: '还有问题的话可以重新打开，或者提交新的工单。',
-      autoRefresh: '页面每 30 秒自动刷新',
+      autoRefresh: '新消息会自动显示',
     },
     admin: {
       replyStatus: '回复后状态',

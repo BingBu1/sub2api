@@ -39,7 +39,7 @@
         </div>
 
         <div class="card p-5">
-          <TicketConversation :messages="detail.messages" viewer="user" />
+          <TicketConversation :key="ticketId" :messages="detail.messages" viewer="user" />
         </div>
 
         <div v-if="closed" class="card flex flex-wrap items-center justify-between gap-3 p-5 text-sm text-gray-600 dark:text-gray-300" data-testid="ticket-closed">
@@ -80,13 +80,13 @@ import Icon from '@/components/icons/Icon.vue'
 import TicketConversation from '@/features/support-tickets/TicketConversation.vue'
 import TicketReplyBox from '@/features/support-tickets/TicketReplyBox.vue'
 import TicketStatusBadge from '@/features/support-tickets/TicketStatusBadge.vue'
+import { useSupportTicketUpdates } from '@/features/support-tickets/useSupportTicketUpdates'
 import { supportTicketErrorMessage } from '@/features/support-tickets/supportTickets'
 import { closeMyTicket, getMyTicket, reopenMyTicket, replyMyTicket, type SupportTicketDetail } from '@/api/supportTickets'
 import { useAppStore } from '@/stores/app'
 import { useSupportTicketStore } from '@/stores/supportTickets'
+import { extractApiErrorCode } from '@/utils/apiError'
 import { formatDateTimeToMinute } from '@/utils/format'
-
-const POLL_MS = 30_000
 
 const { t } = useI18n()
 const route = useRoute()
@@ -99,31 +99,63 @@ const loadError = ref('')
 const busy = ref(false)
 const reply = ref('')
 const confirmClose = ref(false)
-let timer: ReturnType<typeof setInterval> | undefined
+let loadGeneration = 0
+let reading = false
+let refreshPending = false
 
 const ticketId = computed(() => Number(route.params.id))
 const closed = computed(() => detail.value?.ticket.status === 'closed')
 
 /** quiet reloads (polling) keep the page as it is when they fail. */
 async function load(quiet = false) {
+  if (quiet && (busy.value || reading)) {
+    refreshPending = true
+    return
+  }
+  refreshPending = false
+  reading = true
+  const generation = ++loadGeneration
+  const id = ticketId.value
   if (!quiet) {
     loading.value = true
     loadError.value = ''
   }
   try {
-    detail.value = await getMyTicket(ticketId.value)
-    if (!quiet) ticketStore.refresh(true)
+    const next = await getMyTicket(id)
+    if (generation !== loadGeneration || id !== ticketId.value || busy.value) return
+    const changed = next.ticket.message_count !== detail.value?.ticket.message_count || next.ticket.status !== detail.value?.ticket.status
+    detail.value = next
+    loadError.value = ''
+    if (!quiet || changed) void ticketStore.refresh(true)
   } catch (err) {
-    if (!quiet) loadError.value = supportTicketErrorMessage(err, t, 'supportTickets.loadFailed')
+    if (generation !== loadGeneration) return
+    const code = extractApiErrorCode(err)
+    if (!quiet || code === 'SUPPORT_TICKET_NOT_FOUND' || code === 'SUPPORT_TICKET_DISABLED') {
+      detail.value = null
+      loadError.value = supportTicketErrorMessage(err, t, 'supportTickets.loadFailed')
+    }
   } finally {
-    loading.value = false
+    if (generation === loadGeneration) {
+      loading.value = false
+      reading = false
+      flushRefresh()
+    }
   }
 }
 
+function flushRefresh() {
+  if (refreshPending && !busy.value && !reading) void load(true)
+}
+
 async function run(action: () => Promise<SupportTicketDetail>, successKey: string) {
+  const id = ticketId.value
+  ++loadGeneration
+  reading = false
   busy.value = true
   try {
-    detail.value = await action()
+    const next = await action()
+    if (id !== ticketId.value) return false
+    detail.value = next
     appStore.showSuccess(t(successKey))
     ticketStore.refresh(true)
     return true
@@ -132,6 +164,7 @@ async function run(action: () => Promise<SupportTicketDetail>, successKey: strin
     return false
   } finally {
     busy.value = false
+    flushRefresh()
   }
 }
 
@@ -148,21 +181,16 @@ function reopen() {
   return run(() => reopenMyTicket(ticketId.value), 'supportTickets.detail.reopened')
 }
 
-function poll() {
-  if (document.visibilityState === 'visible' && !busy.value && detail.value) load(true)
-}
-
 watch(ticketId, () => {
   detail.value = null
-  load()
+  reply.value = ''
+  void load()
 })
 
-onMounted(() => {
-  load()
-  timer = setInterval(poll, POLL_MS)
-})
-
+onMounted(() => void load())
 onBeforeUnmount(() => {
-  if (timer) clearInterval(timer)
+  ++loadGeneration
+  refreshPending = false
 })
+useSupportTicketUpdates('user', () => { void load(true) })
 </script>

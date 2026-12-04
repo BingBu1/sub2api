@@ -2,9 +2,9 @@
 export default {
   supportTickets: {
     title: 'Support Tickets',
-    description: 'Open a ticket when something goes wrong; admins answer here.',
+    description: 'Start a conversation to tell support how we can help.',
     adminDescription: 'Read and answer the tickets users open.',
-    newTicket: 'New ticket',
+    newTicket: 'Start conversation',
     refresh: 'Refresh',
     status: {
       pending: 'Pending',
@@ -27,14 +27,14 @@ export default {
       updated: 'Last update',
     },
     noCategory: 'Uncategorized',
-    empty: 'No tickets yet',
-    emptyHint: 'Use "New ticket" when you need help; a red dot appears here when an admin answers.',
+    empty: 'No support conversations yet',
+    emptyHint: 'Select “Start conversation” to message support.',
     adminEmpty: 'No matching tickets',
     unread: 'New reply',
     newFromUser: 'New message from the user',
     messageCount: '{count} messages',
     form: {
-      title: 'New ticket',
+      title: 'Start conversation',
       category: 'Category',
       categoryPlaceholder: 'Choose a category',
       subject: 'Title',
@@ -69,7 +69,7 @@ export default {
       closedByYou: 'You closed this ticket.',
       closedBySupport: 'Support closed this ticket.',
       closedHintUser: 'Still need help? Reopen it or open a new ticket.',
-      autoRefresh: 'Refreshes every 30 seconds',
+      autoRefresh: 'New messages appear automatically',
     },
     admin: {
       replyStatus: 'Status after replying',

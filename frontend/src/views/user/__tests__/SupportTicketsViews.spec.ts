@@ -101,6 +101,37 @@ describe('my tickets', () => {
 })
 
 describe('my ticket', () => {
+  it('shows a live staff reply received while the user is sending', async () => {
+    const feed = vi.fn()
+    const stream = new ReadableStream<Uint8Array>({ start(controller) { feed.mockImplementation((frame: string) => controller.enqueue(new TextEncoder().encode(frame))) } })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(stream, { headers: { 'content-type': 'text/event-stream' } })))
+    localStorage.setItem('auth_token', 'test-token')
+    const wrapper = mount(SupportTicketDetailView, { global: { stubs } })
+    try {
+      await flushPromises()
+      const sent = detail({ message_count: 3 })
+      sent.messages.push({ id: 3, author_role: 'user', body: 'still need help', created_at: '2026-10-07T05:40:00Z' })
+      const latest = detail({ message_count: 4, status: 'replied' })
+      latest.messages = [...sent.messages, { id: 4, author_role: 'admin', body: 'here is the answer', created_at: '2026-10-07T05:41:00Z' }]
+      let finishSend!: (value: SupportTicketDetail) => void
+      mocks.replyMyTicket.mockImplementationOnce(() => new Promise<SupportTicketDetail>(resolve => { finishSend = resolve }))
+      mocks.getMyTicket.mockResolvedValueOnce(latest)
+      await wrapper.get('[data-testid="ticket-reply-body"]').setValue('still need help')
+      await wrapper.get('[data-testid="ticket-reply"]').trigger('submit')
+      feed('data: ref')
+      feed('resh\n\n')
+      await flushPromises()
+      expect(mocks.getMyTicket).toHaveBeenCalledTimes(1)
+      finishSend(sent)
+      await flushPromises()
+      expect(wrapper.get('[data-testid="ticket-conversation"]').text()).toContain('here is the answer')
+      expect(wrapper.findAll('[data-testid="ticket-message"]')).toHaveLength(4)
+    } finally {
+      wrapper.unmount()
+      localStorage.removeItem('auth_token')
+      vi.unstubAllGlobals()
+    }
+  })
   it('shows the conversation and replies', async () => {
     mocks.replyMyTicket.mockResolvedValue(detail({ message_count: 3 }))
     const wrapper = mount(SupportTicketDetailView, { global: { stubs } })

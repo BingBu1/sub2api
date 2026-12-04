@@ -79,6 +79,30 @@ afterEach(() => {
 })
 
 describe('admin ticket list', () => {
+  it('adds a new user conversation after a live inbox event', async () => {
+    let eventStream!: ReadableStreamDefaultController<Uint8Array>
+    const body = new ReadableStream<Uint8Array>({ start(controller) { eventStream = controller } })
+    const fetchStream = vi.fn().mockResolvedValue(new Response(body, { headers: { 'content-type': 'text/event-stream' } }))
+    vi.stubGlobal('fetch', fetchStream)
+    localStorage.setItem('auth_token', 'staff-token')
+    const wrapper = mount(SupportTicketsView, { global: { stubs } })
+    try {
+      await flushPromises()
+      expect(fetchStream).toHaveBeenCalledWith('/api/v1/admin/support-tickets/events', expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: 'Bearer staff-token' }),
+      }))
+      expect(wrapper.findAll('[data-testid="row"]')).toHaveLength(2)
+      mocks.listTickets.mockResolvedValueOnce({ items: [ticket(8), ticket(3), ticket(2)], total: 3 })
+      eventStream.enqueue(new TextEncoder().encode('data: refresh\n\n'))
+      await flushPromises()
+      expect(wrapper.findAll('[data-testid="row"]')).toHaveLength(3)
+      expect(wrapper.findAll('[data-testid="row"]')[0].text()).toContain('ticket 8')
+    } finally {
+      wrapper.unmount()
+      localStorage.removeItem('auth_token')
+      vi.unstubAllGlobals()
+    }
+  })
   it('starts with unclosed tickets and filters by status, category and keyword', async () => {
     vi.useFakeTimers()
     const wrapper = mount(SupportTicketsView, { global: { stubs } })

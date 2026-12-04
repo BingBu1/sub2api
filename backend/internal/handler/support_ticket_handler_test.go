@@ -3,12 +3,14 @@
 package handler
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
@@ -121,6 +123,7 @@ func newSupportTicketTestRouter(t *testing.T, enabled bool) (*gin.Engine, *suppo
 	user.GET("", h.List)
 	user.POST("", h.Create)
 	user.GET("/summary", h.Summary)
+	user.GET("/events", h.Events)
 	user.GET("/:id", h.Get)
 	user.POST("/:id/messages", h.Reply)
 	user.POST("/:id/close", h.Close)
@@ -128,6 +131,7 @@ func newSupportTicketTestRouter(t *testing.T, enabled bool) (*gin.Engine, *suppo
 	admin := router.Group("/api/v1/admin/support-tickets")
 	admin.GET("", h.AdminList)
 	admin.GET("/summary", h.AdminSummary)
+	admin.GET("/events", h.AdminEvents)
 	admin.GET("/:id", h.AdminGet)
 	admin.POST("/:id/messages", h.AdminReply)
 	admin.POST("/:id/status", h.AdminSetStatus)
@@ -259,6 +263,8 @@ func TestSupportTicketHandlerDisabled(t *testing.T) {
 	router, repo := newSupportTicketTestRouter(t, false)
 	for _, call := range []struct{ method, path, body string }{
 		{http.MethodGet, "/api/v1/support-tickets/summary", ""},
+		{http.MethodGet, "/api/v1/support-tickets/events", ""},
+		{http.MethodGet, "/api/v1/admin/support-tickets/events", ""},
 		{http.MethodGet, "/api/v1/support-tickets", ""},
 		{http.MethodPost, "/api/v1/support-tickets", `{"category":"其他","title":"t","body":"b"}`},
 		{http.MethodGet, "/api/v1/admin/support-tickets/summary", ""},
@@ -270,4 +276,67 @@ func TestSupportTicketHandlerDisabled(t *testing.T) {
 		require.Equal(t, "SUPPORT_TICKET_DISABLED", env.Reason, call.path)
 	}
 	require.Empty(t, repo.tickets, "nothing is stored while the feature is off")
+}
+
+func TestSupportTicketEventsFollowConversation(t *testing.T) {
+	router, _ := newSupportTicketTestRouter(t, true)
+	server := httptest.NewServer(router)
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	subscribe := func(path, user string) <-chan string {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+path, nil)
+		require.NoError(t, err)
+		req.Header.Set("X-User", user)
+		resp, err := server.Client().Do(req)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		require.Equal(t, "text/event-stream", resp.Header.Get("Content-Type"))
+		events := make(chan string, 8)
+		go func() {
+			defer resp.Body.Close()
+			defer close(events)
+			scanner := bufio.NewScanner(resp.Body)
+			for scanner.Scan() {
+				if line := scanner.Text(); strings.HasPrefix(line, "data:") {
+					events <- line
+				}
+			}
+		}()
+		return events
+	}
+	refresh := func(events <-chan string) {
+		t.Helper()
+		select {
+		case event := <-events:
+			require.Equal(t, "data: refresh", event)
+		case <-ctx.Done():
+			t.Fatal("no refresh event received")
+		}
+	}
+	owner := subscribe("/api/v1/support-tickets/events", "me")
+	other := subscribe("/api/v1/support-tickets/events", "other")
+	staff := subscribe("/api/v1/admin/support-tickets/events", "admin")
+	refresh(owner)
+	refresh(other)
+	refresh(staff)
+
+	for _, call := range []struct{ path, body, user string }{
+		{"/api/v1/support-tickets", `{"category":"其他","title":"help","body":"hello"}`, "me"},
+		{"/api/v1/admin/support-tickets/1/messages", `{"body":"staff reply"}`, "admin"},
+		{"/api/v1/support-tickets/1/messages", `{"body":"user reply"}`, "me"},
+	} {
+		status, env := supportTicketCall(t, router, http.MethodPost, call.path, call.body, call.user)
+		require.Equal(t, http.StatusOK, status, env.Message)
+		refresh(owner)
+		refresh(staff)
+	}
+	select {
+	case event := <-other:
+		t.Fatalf("unrelated user received a refresh event: %q", event)
+	case <-time.After(100 * time.Millisecond):
+	}
+	status, _ := supportTicketCall(t, router, http.MethodGet, "/api/v1/support-tickets/events", "", "")
+	require.Equal(t, http.StatusUnauthorized, status)
 }
