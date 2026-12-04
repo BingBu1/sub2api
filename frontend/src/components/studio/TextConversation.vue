@@ -1,9 +1,11 @@
 <template>
-  <main class="grid gap-4 lg:grid-cols-[14rem_minmax(0,1fr)]">
-    <aside class="card flex min-w-0 flex-col gap-3 p-3" :aria-label="t('studio.history')">
+  <div
+    class="grid gap-4 lg:h-[calc(100dvh-8rem-1px)] lg:min-h-[28rem] lg:grid-cols-[14rem_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]"
+  >
+    <aside class="card flex min-h-0 min-w-0 flex-col gap-3 p-3" :aria-label="t('studio.history')">
       <button class="btn btn-primary" :disabled="busy" @click="startNew">＋ {{ t('studio.newChat') }}</button>
       <h2 class="text-xs font-semibold text-gray-500">{{ t('studio.history') }}</h2>
-      <ul class="max-h-40 space-y-1 overflow-y-auto lg:max-h-[58vh]">
+      <ul class="max-h-40 space-y-1 overflow-y-auto lg:max-h-none">
         <li
           v-for="item in history"
           :key="item.id"
@@ -30,17 +32,20 @@
       </ul>
       <p class="mt-auto text-xs text-gray-500">{{ t('studio.device') }}</p>
     </aside>
-    <section class="card flex min-w-0 flex-col gap-4 p-4 sm:p-6">
+    <section class="card flex min-h-0 min-w-0 flex-col gap-4 p-4 sm:p-6">
       <header class="flex flex-wrap items-center justify-between gap-3">
         <h1 class="text-xl font-semibold">{{ t('studio.textChat') }}</h1>
         <ChatSupport />
       </header>
       <div
         ref="transcript"
-        class="min-h-52 max-h-[55vh] flex-1 space-y-4 overflow-y-auto"
+        class="min-h-32 max-h-[50dvh] flex-1 lg:min-h-0 lg:max-h-none space-y-4 overflow-y-auto"
         @scroll="trackScroll"
       >
-        <div v-if="!visible.length" class="grid min-h-52 place-content-center justify-items-center gap-3">
+        <div
+          v-if="!visible.length"
+          class="grid h-full min-h-32 place-content-center lg:min-h-0 justify-items-center gap-3"
+        >
           <Icon name="chat" size="lg" />
           <h2 class="text-xl font-semibold">{{ t('studio.start') }}</h2>
         </div>
@@ -70,16 +75,36 @@
             </select></label
           >
           <label class="min-w-0 text-sm"
-            >{{ t('studio.model')
-            }}<input
+            >{{ t('studio.model') }}
+            <select
+              v-if="!manual"
               v-model="model"
-              list="chat-models"
+              class="input mt-1 w-full"
+              :disabled="busy || fetchingModels || !models.length"
+            >
+              <option v-if="!models.length" value="">
+                {{ t(fetchingModels ? 'studio.loading' : 'studio.modelHint') }}
+              </option>
+              <option v-for="id in models" :key="id" :value="id">{{ id }}</option>
+            </select>
+            <input
+              v-else
+              v-model="model"
               class="input mt-1 w-full"
               :disabled="busy"
-              :placeholder="t('studio.modelHint')" /><datalist id="chat-models">
-              <option v-for="id in models" :key="id" :value="id" /></datalist
-          ></label>
+              :placeholder="t('studio.modelHint')"
+            />
+          </label>
         </div>
+        <button
+          v-if="selected && !fetchingModels && models.length"
+          type="button"
+          class="ml-auto block text-xs text-primary-600 underline dark:text-primary-400"
+          :disabled="busy"
+          @click="toggleModelEntry"
+        >
+          {{ t(manual ? 'studio.modelList' : 'studio.manualModel') }}
+        </button>
         <p v-if="modelWarning" class="text-sm text-gray-500">{{ t('studio.modelListError') }}</p>
         <p v-if="keysLoaded && !keys.length">
           {{ t('studio.noKey') }}
@@ -121,7 +146,7 @@
       @cancel="deleting = ''"
       @confirm="deleteThread"
     />
-  </main>
+  </div>
 </template>
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -147,6 +172,8 @@ const keys = ref<ApiKey[]>([]),
   model = ref(''),
   models = ref<string[]>([]),
   modelWarning = ref(false),
+  manual = ref(false),
+  fetchingModels = ref(false),
   keysLoaded = ref(false)
 const selected = computed(() => keys.value.find((k) => k.id === keyId.value)),
   visible = computed(() => records.value.filter((r) => r.thread === active.value))
@@ -199,20 +226,32 @@ async function deleteThread() {
     deleting.value = ''
   }
 }
+function toggleModelEntry() {
+  manual.value = !manual.value
+  if (!manual.value && !models.value.includes(model.value)) model.value = models.value[0] || ''
+}
 watch(selected, async (k, _, cleanup) => {
   const req = new AbortController()
   cleanup(() => req.abort())
   model.value = ''
   models.value = []
   modelWarning.value = false
+  manual.value = false
+  fetchingModels.value = !!k
   if (!k) return
   try {
     const ids = await listModels(k.key, req.signal)
     if (req.signal.aborted) return
     models.value = ids.filter((id) => !/image|video|imagine|seedance|embedding|rerank/i.test(id))
-    if (!model.value) model.value = models.value[0] || ''
+    manual.value = !models.value.length
+    model.value = models.value[0] || ''
   } catch {
-    if (!req.signal.aborted) modelWarning.value = true
+    if (!req.signal.aborted) {
+      modelWarning.value = true
+      manual.value = true
+    }
+  } finally {
+    if (!req.signal.aborted) fetchingModels.value = false
   }
 })
 onMounted(async () => {
