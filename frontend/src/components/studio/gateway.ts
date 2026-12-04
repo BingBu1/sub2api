@@ -18,8 +18,9 @@ export async function gateway(path: string, key: string, signal: AbortSignal, bo
   })
   if (!response.ok) {
     const detail = await response.json().catch(() => ({}))
-    throw new Error(
-      String(detail?.error?.message || detail?.message || `HTTP ${response.status}`).slice(0, 350)
+    throw Object.assign(
+      new Error(String(detail?.error?.message || detail?.message || `HTTP ${response.status}`).slice(0, 350)),
+      { code: detail?.error?.code || detail?.code }
     )
   }
   return response

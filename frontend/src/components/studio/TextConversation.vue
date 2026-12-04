@@ -327,7 +327,14 @@ async function send() {
     complete = ended && !!answer
     if (!answer) error.value = t('studio.noAnswer')
   } catch (e) {
-    if (!request.signal.aborted) error.value = e instanceof Error ? e.message : t('studio.error')
+    if (!request.signal.aborted) {
+      error.value =
+        e instanceof Error && 'code' in e && e.code === 'INSUFFICIENT_BALANCE'
+          ? t('studio.chatInsufficientBalance')
+          : e instanceof Error
+            ? e.message
+            : t('studio.error')
+    }
   } finally {
     try {
       await persistReply()
