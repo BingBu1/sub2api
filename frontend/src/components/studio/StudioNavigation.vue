@@ -1,5 +1,17 @@
 <template>
   <div class="mb-1">
+    <RouterLink
+      to="/chat"
+      class="sidebar-link mb-1"
+      active-class="sidebar-link-active"
+      :title="t('studio.textChat')"
+      :aria-label="t('studio.textChat')"
+      @click="emit('navigate', '/chat')"
+    >
+      <Icon name="chat" size="md" /><span v-if="!collapsed" class="sidebar-label">{{
+        t('studio.textChat')
+      }}</span>
+    </RouterLink>
     <button
       class="sidebar-link w-full"
       :class="{ 'sidebar-link-collapsed': collapsed }"

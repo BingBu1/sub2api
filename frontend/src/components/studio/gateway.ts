@@ -1,6 +1,6 @@
 import { asDataURL, safeImage, safeRemote, type Turn } from './storage'
 
-async function gateway(path: string, key: string, signal: AbortSignal, body?: FormData | object) {
+export async function gateway(path: string, key: string, signal: AbortSignal, body?: FormData | object) {
   const headers = new Headers({ Authorization: `Bearer ${key}` })
   let payload: BodyInit | undefined
   if (body instanceof FormData) payload = body

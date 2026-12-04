@@ -217,6 +217,12 @@ const routes: RouteRecordRaw[] = [
       descriptionKey: 'keys.description'
     }
   },
+  {
+    path: '/chat',
+    name: 'TextChat',
+    component: () => import('@/views/user/TextChatView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: false, titleKey: 'studio.textChat' }
+  },
   ...(['canvas', 'image', 'video'] as const).map(mode => ({
     path: `/studio/${mode}`,
     name: `Studio-${mode}`,

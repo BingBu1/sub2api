@@ -104,3 +104,13 @@ export function safeRemote(value: unknown): value is string {
     return false
   }
 }
+
+export async function removeItems(owner: number, collection: string, ids: string[]) {
+  const db = await openStore()
+  return new Promise<void>((resolve, reject) => {
+    const tx = db.transaction('items', 'readwrite')
+    tx.oncomplete = () => resolve()
+    tx.onabort = () => reject(tx.error)
+    for (const id of ids) tx.objectStore('items').delete([owner, collection, id])
+  })
+}
