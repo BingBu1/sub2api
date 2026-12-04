@@ -211,7 +211,7 @@ func TestSeedanceVideosRetainsVerifiedUsage(t *testing.T) {
 	upstream := &grokMediaContentUpstreamStub{response: grokMediaContentStatusResponse(videosTestLogs(videosTestLog("task-1", 50638, true)))}
 	svc := &OpenAIGatewayService{httpUpstream: upstream, cache: &seedanceUsageCache{values: map[string][]byte{}}}
 	for range 2 {
-		u, err := svc.seedanceVideosFinalUsage(context.Background(), videosTestAccount(), "https://relay.example", "task-1", videosTestModel)
+		u, err := svc.seedanceVideosFinalUsage(context.Background(), videosTestAccount(), "https://relay.example", "task-1", videosTestModel, nil)
 		require.NoError(t, err)
 		require.Equal(t, 50638, u.Tokens)
 	}

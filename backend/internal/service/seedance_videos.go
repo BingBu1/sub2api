@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -244,6 +245,8 @@ func seedanceVideosBase(base string) string {
 	return strings.TrimSuffix(strings.TrimRight(base, "/"), "/v1")
 }
 
+var errSeedanceSettlementIDMissing = errors.New("Seedance task ID is missing from usage logs")
+
 // Only a final settlement record is authoritative. Precharges have usage_facts
 // too, sometimes fractional/estimated tokens, but no actual_quota field.
 func parseSeedanceVideosSettlement(body []byte, taskID, model string) (*SeedanceVideosUsage, error) {
@@ -251,11 +254,13 @@ func parseSeedanceVideosSettlement(body []byte, taskID, model string) (*Seedance
 		return nil, fmt.Errorf("invalid Seedance usage log response")
 	}
 	var found *SeedanceVideosUsage
+	matchedID := false
 	for _, log := range gjson.GetBytes(body, "data").Array() {
 		other := gjson.Parse(log.Get("other").String())
 		if other.Get("task_id").String() != taskID {
 			continue
 		}
+		matchedID = true
 		logType := log.Get("type").Int()
 		final := other.Get("actual_quota").Type == gjson.Number && other.Get("pre_consumed_quota").Type == gjson.Number
 		// A type=6 row may be a partial refund after an overestimated hold.
@@ -283,6 +288,9 @@ func parseSeedanceVideosSettlement(body []byte, taskID, model string) (*Seedance
 			return nil, fmt.Errorf("conflicting Seedance final usage")
 		}
 		found = u
+	}
+	if !matchedID {
+		return nil, errSeedanceSettlementIDMissing
 	}
 	if found == nil {
 		return nil, fmt.Errorf("Seedance final usage is not available yet")
@@ -313,7 +321,7 @@ func (s *OpenAIGatewayService) seedanceVideosRequest(ctx context.Context, accoun
 // Retain verified usage for subsequent polls/downloads after it leaves the
 // upstream's bounded recent-log window. Ownership is checked by the handler;
 // the cache is also isolated by upstream account and task ID.
-func (s *OpenAIGatewayService) seedanceVideosFinalUsage(ctx context.Context, account *Account, base, id, model string) (*SeedanceVideosUsage, error) {
+func (s *OpenAIGatewayService) seedanceVideosFinalUsage(ctx context.Context, account *Account, base, id, model string, arkStatus []byte) (*SeedanceVideosUsage, error) {
 	cacheKey := fmt.Sprintf("seedance-videos-usage:%d:%s", account.ID, id)
 	if s.cache != nil {
 		if raw, err := s.cache.GetGrokVideoPendingBilling(ctx, cacheKey); err == nil && len(raw) > 0 {
@@ -343,6 +351,9 @@ func (s *OpenAIGatewayService) seedanceVideosFinalUsage(ctx context.Context, acc
 		return nil, fmt.Errorf("Seedance usage log too large")
 	}
 	usage, err := parseSeedanceVideosSettlement(raw, id, model)
+	if errors.Is(err, errSeedanceSettlementIDMissing) && len(arkStatus) > 0 && strings.HasPrefix(id, "cgt-") {
+		usage, err = s.seedanceArkAliasSettlement(ctx, account, base, model, arkStatus, raw)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -503,7 +514,11 @@ func (s *OpenAIGatewayService) forwardSeedanceVideos(ctx context.Context, c *gin
 			responseBody, _ = sjson.SetBytes(responseBody, "usage.estimated", true)
 			responseBody, _ = sjson.SetBytes(responseBody, "billing", seedanceDiscountBillingNotice(&usage))
 		} else {
-			result.SeedanceVideosUsage, usageErr = s.seedanceVideosFinalUsage(ctx, account, base, id, result.UpstreamModel)
+			var arkStatus []byte
+			if nativeArk {
+				arkStatus = responseBody
+			}
+			result.SeedanceVideosUsage, usageErr = s.seedanceVideosFinalUsage(ctx, account, base, id, result.UpstreamModel, arkStatus)
 		}
 		if usageErr != nil {
 			c.Header("Retry-After", "5")
