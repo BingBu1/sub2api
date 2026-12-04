@@ -9,6 +9,7 @@
     <button type="button" class="contact-close" autofocus :aria-label="t('gateway.close')" @click="businessDialog?.close()">
       <Icon name="x" size="sm" aria-hidden="true" />
     </button>
+    <slot name="intro" />
     <div v-if="contacts.length" class="contact-list">
       <div v-for="(contact, index) in contacts" :key="`${contact.label}-${index}`" class="contact-row">
         <div class="contact-account">

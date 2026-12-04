@@ -7,6 +7,8 @@ export default {
     copyQQGroup: '复制群号',
     qqGroupHint: '需安装 QQ。如未打开，请复制群号，在 QQ 中搜索并申请加入。',
     dedicatedSupport: '专属客服',
+    wechatSupportQrAlt: '客服微信二维码',
+    wechatSupportQrHint: '打开微信扫一扫，添加客服',
     loading: '加载中...',
     submitting: '提交中...',
     justNow: '刚刚',

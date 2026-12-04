@@ -7,6 +7,8 @@ export default {
     copyQQGroup: 'Copy group number',
     qqGroupHint: 'QQ must be installed. If it does not open, copy the group number and search for it in QQ to request to join.',
     dedicatedSupport: 'Dedicated support',
+    wechatSupportQrAlt: 'Customer support WeChat QR code',
+    wechatSupportQrHint: 'Scan in WeChat to add customer support',
     loading: 'Loading...',
     submitting: 'Submitting...',
     justNow: 'just now',

@@ -336,6 +336,7 @@ export default {
     quickAmounts: '快捷金额',
     customAmount: '自定义金额',
     enterAmount: '输入金额',
+    enterAmountWithMinimum: '输入金额（最低 {min}）',
     paymentMethod: '支付方式',
     fee: '手续费',
     actualPay: '实付金额',
