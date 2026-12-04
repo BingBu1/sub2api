@@ -217,6 +217,13 @@ const routes: RouteRecordRaw[] = [
       descriptionKey: 'keys.description'
     }
   },
+  ...(['canvas', 'image', 'video'] as const).map(mode => ({
+    path: `/studio/${mode}`,
+    name: `Studio-${mode}`,
+    component: () => import('@/views/user/MediaStudioView.vue'),
+    props: { mode },
+    meta: { requiresAuth: true, requiresAdmin: false, titleKey: `studio.${mode}` }
+  })),
   {
     path: '/batch-image',
     name: 'BatchImageGuide',

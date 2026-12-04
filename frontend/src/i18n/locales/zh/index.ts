@@ -1,3 +1,4 @@
+import studio from './studio'
 import ipAudit from './ipAudit'
 import connections from './connections'
 import securityRecords from './securityRecords'
@@ -27,6 +28,7 @@ import requestTiming from './requestTiming'
 import autoConfig from './autoConfig'
 
 export default {
+  studio,
   ipAudit,
   connections,
   securityRecords,

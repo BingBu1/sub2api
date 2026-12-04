@@ -1,0 +1,106 @@
+export type Mode = 'image' | 'video'
+export interface Turn {
+  id: string
+  thread: string
+  prompt: string
+  model: string
+  keyId: number
+  status: 'sending' | 'pending' | 'ready' | 'failed'
+  image?: string
+  task?: string
+  remoteVideo?: string
+  error?: string
+}
+export interface Card {
+  id: string
+  x: number
+  y: number
+  text: string
+  image?: string
+  videoThread?: string
+}
+export interface Board {
+  id: string
+  name: string
+  x: number
+  y: number
+  scale: number
+  cards: Card[]
+}
+
+// One record per board or turn. A new result does not rewrite earlier media.
+interface StoredItem<T> {
+  owner: number
+  collection: string
+  id: string
+  created: number
+  value: T
+}
+let database: Promise<IDBDatabase> | undefined
+function openStore() {
+  if (!database)
+    database = new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('zipkiwi-studio-workspace', 1)
+      request.onupgradeneeded = () => {
+        const store = request.result.createObjectStore('items', { keyPath: ['owner', 'collection', 'id'] })
+        store.createIndex('collection', ['owner', 'collection'])
+      }
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => {
+        database = undefined
+        reject(request.error)
+      }
+    })
+  return database
+}
+export async function readItems<T>(owner: number, collection: string): Promise<T[]> {
+  const db = await openStore()
+  return new Promise((resolve, reject) => {
+    const request = db
+      .transaction('items')
+      .objectStore('items')
+      .index('collection')
+      .getAll([owner, collection])
+    request.onsuccess = () => {
+      const records: StoredItem<T>[] = request.result
+      resolve(records.sort((a, b) => a.created - b.created).map((record) => record.value))
+    }
+    request.onerror = () => reject(request.error)
+  })
+}
+export async function saveItem<T extends { id: string }>(owner: number, collection: string, item: T) {
+  const value = JSON.parse(JSON.stringify(item)) as T
+  const db = await openStore()
+  return new Promise<void>((resolve, reject) => {
+    const tx = db.transaction('items', 'readwrite')
+    tx.oncomplete = () => resolve()
+    tx.onabort = () => reject(tx.error)
+    const store = tx.objectStore('items')
+    const request = store.get([owner, collection, value.id])
+    request.onsuccess = () =>
+      store.put({ owner, collection, id: value.id, value, created: request.result?.created ?? Date.now() })
+  })
+}
+export function asDataURL(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(file)
+  })
+}
+export function safeImage(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    (/^data:image\/(png|jpeg|webp|gif);base64,[a-z\d+/=\s]+$/i.test(value) || safeRemote(value))
+  )
+}
+export function safeRemote(value: unknown): value is string {
+  if (typeof value !== 'string') return false
+  try {
+    const u = new URL(value)
+    return u.protocol === 'https:' && !u.username && !u.password
+  } catch {
+    return false
+  }
+}

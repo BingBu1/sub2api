@@ -155,6 +155,7 @@
             </span>
           </div>
 
+          <StudioNavigation :collapsed="sidebarCollapsed" @navigate="handleMenuItemClick" />
           <router-link
             v-for="item in personalNavItems"
             :key="item.path"
@@ -176,6 +177,7 @@
       <!-- Regular User View -->
       <template v-else-if="!appStore.backendModeEnabled">
         <div class="sidebar-section">
+          <StudioNavigation :collapsed="sidebarCollapsed" @navigate="handleMenuItemClick" />
           <router-link
             v-for="item in userNavItems"
             :key="item.path"
@@ -242,6 +244,7 @@ import { useI18n } from 'vue-i18n'
 import { useAdminSettingsStore, useAppStore, useAuthStore, useOnboardingStore, useSupportTicketStore } from '@/stores'
 import VersionBadge from '@/components/common/VersionBadge.vue'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
+import StudioNavigation from '@/components/studio/StudioNavigation.vue'
 import FeatureSearch from './FeatureSearch.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { sanitizeSvg } from '@/utils/sanitize'
