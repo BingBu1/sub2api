@@ -19,11 +19,22 @@
     <div class="flex min-h-0 min-w-0 flex-col">
       <header class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 px-4 py-3 dark:border-dark-700">
         <h1 class="font-semibold">{{ t(`studio.${mode}`) }}</h1>
-        <div v-if="mode === 'video'" class="flex min-w-0 flex-wrap gap-2">
-          <select v-model="thread" class="input w-auto max-w-48" :aria-label="t('studio.thread')" :disabled="busy">
-            <option v-for="id in threads" :key="id" :value="id">{{ threadTitle(id) }}</option>
-          </select>
-          <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="newThread">＋ {{ t('studio.newChat') }}</button>
+        <div class="flex min-w-0 flex-wrap items-center gap-2">
+          <button
+            v-if="failedTurns.length"
+            type="button"
+            class="btn btn-secondary btn-sm"
+            :disabled="busy || removingFailed || failedTurns.some((turn) => checking.has(turn.id))"
+            @click="requestFailedRemoval(failedTurns)"
+          >
+            {{ t('studio.clearFailed') }}
+          </button>
+          <template v-if="mode === 'video'">
+            <select v-model="thread" class="input w-auto max-w-48" :aria-label="t('studio.thread')" :disabled="busy">
+              <option v-for="id in threads" :key="id" :value="id">{{ threadTitle(id) }}</option>
+            </select>
+            <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="newThread">＋ {{ t('studio.newChat') }}</button>
+          </template>
         </div>
       </header>
       <div ref="transcript" class="studio-transcript" @scroll="trackScroll">
@@ -39,7 +50,18 @@
         </div>
         <div v-else class="mx-auto w-full max-w-3xl space-y-3 py-4">
     <article v-for="turn in visible" :key="turn.id" class="card space-y-3 p-4">
-      <p class="whitespace-pre-wrap break-words font-medium">{{ turn.prompt }}</p>
+      <div class="flex flex-wrap items-start justify-between gap-2">
+        <p class="min-w-0 whitespace-pre-wrap break-words font-medium">{{ turn.prompt }}</p>
+        <button
+          v-if="turn.status === 'failed'"
+          type="button"
+          class="btn btn-secondary btn-sm"
+          :disabled="busy || removingFailed || checking.has(turn.id)"
+          @click="requestFailedRemoval([turn])"
+        >
+          {{ t('studio.removeFailed') }}
+        </button>
+      </div>
       <p class="text-xs text-gray-500">{{ turn.model }} · {{ t(`studio.${turn.status}`) }}</p>
       <p v-if="turn.error" class="break-words text-sm text-red-600">{{ turn.error }}</p>
       <img
@@ -190,6 +212,15 @@
         <p class="mx-auto mt-2 max-w-3xl text-xs text-gray-500">{{ t('studio.billing') }} {{ mode === 'video' && discount ? t('studio.estimatedVideo') : '' }}</p>
       </div>
     </div>
+    <ConfirmDialog
+      :show="!!failedRemoval"
+      :title="t(failedRemoval?.length === 1 ? 'studio.removeFailed' : 'studio.clearFailed')"
+      :message="t('studio.removeFailedHint')"
+      :confirm-text="t('common.delete')"
+      danger
+      @cancel="failedRemoval = undefined"
+      @confirm="removeFailed"
+    />
   </section>
 </template>
 <script setup lang="ts">
@@ -197,8 +228,9 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { list } from '@/api/keys'
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import type { ApiKey } from '@/types'
-import { readItems, saveItem, safeRemote, type Mode, type Turn } from './storage'
+import { readItems, removeItems, saveItem, safeRemote, type Mode, type Turn } from './storage'
 import { checkVideo, generateImage, isGrokVideo, isSeedance, listModels, loadVideo, submitVideo, uploadedImage } from './gateway'
 const props = defineProps<{ owner: number; mode: Mode }>()
 const route = useRoute(),
@@ -212,6 +244,9 @@ const turns = ref<Turn[]>([]),
   model = ref(''),
   models = ref<string[]>([])
 const visible = computed(() => turns.value.filter((turn) => turn.thread === thread.value))
+const failedTurns = computed(() => visible.value.filter((turn) => turn.status === 'failed'))
+const failedRemoval = ref<string[]>()
+const removingFailed = ref(false)
 const threads = computed(() => Array.from(new Set([thread.value, ...turns.value.map((turn) => turn.thread).reverse()])))
 function threadTitle(id: string) {
   return turns.value.find((turn) => turn.thread === id)?.prompt.slice(0, 32) || t('studio.newChatName')
@@ -266,7 +301,7 @@ const referenceSeconds = ref<number | string>('')
 const supportsReferences = computed(() => props.mode === 'image' || (videoControls.value && videoMode.value === 'firstFrame'))
 const referenceLimit = computed(() => props.mode === 'image' ? 3 : 1)
 const canSend = computed(() => {
-  if (!loaded.value || loading.value || fetchingModels.value || busy.value || attaching.value || !key.value || !prompt.value.trim() || !model.value.trim()) return false
+  if (!loaded.value || loading.value || fetchingModels.value || busy.value || removingFailed.value || attaching.value || !key.value || !prompt.value.trim() || !model.value.trim()) return false
   if (props.mode !== 'video' || !videoControls.value) return true
   if (videoMode.value === 'firstFrame') return references.value.length === 1
   if (videoMode.value !== 'videoReference') return true
@@ -293,6 +328,29 @@ const videos = ref<Record<string, { url: string; extension?: string }>>({}),
 const lifetime = new AbortController()
 let timer: ReturnType<typeof setInterval> | undefined
 const message = (e: unknown) => (e instanceof Error ? e.message : t('studio.error'))
+function requestFailedRemoval(records: Turn[]) {
+  failedRemoval.value = records.map((record) => record.id)
+}
+async function removeFailed() {
+  if (!failedRemoval.value || removingFailed.value || busy.value) return
+  const selected = new Set(failedRemoval.value)
+  failedRemoval.value = undefined
+  const ids = failedTurns.value
+    .filter((turn) => selected.has(turn.id) && !checking.value.has(turn.id))
+    .map((turn) => turn.id)
+  if (!ids.length) return
+  removingFailed.value = true
+  error.value = ''
+  try {
+    await removeItems(props.owner, props.mode, ids)
+    const removed = new Set(ids)
+    turns.value = turns.value.filter((turn) => !removed.has(turn.id))
+  } catch {
+    error.value = t('studio.storageError')
+  } finally {
+    removingFailed.value = false
+  }
+}
 function newThread() {
   thread.value = crypto.randomUUID()
 }

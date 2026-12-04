@@ -1,4 +1,7 @@
 export default {
+  removeFailed: 'Delete failed record',
+  clearFailed: 'Clear failed records in this conversation',
+  removeFailedHint: 'Delete the selected failed records from this browser?',
   focusCard: 'Focus card',
   connectCard: 'Connect card',
   chooseConnection: 'Click Connect on another card. Repeat the same connection to remove it.',
