@@ -108,7 +108,7 @@ describe('PlazaModelPricingTable', () => {
     wrapper.unmount()
   })
 
-  it('leaves the discount cell blank for the fixed Seedream image prices', async () => {
+  it.each(['', 'doubao-'])('leaves the discount cell blank for %sSeedream fixed and unpublished prices', async (prefix) => {
     function imageModel(name: string, price: number): PlazaModel {
       const model = tokenModel({ name, platform: 'openai', official_pricing: null })
       model.pricing = { ...model.pricing!, billing_mode: 'image', per_request_price: price }
@@ -116,7 +116,7 @@ describe('PlazaModelPricingTable', () => {
     }
     const wrapper = mount(PlazaModelPricingTable, {
       props: {
-        models: [imageModel('doubao-seedream-5-0-pro', 0.6), imageModel('doubao-seedream-5-0-flash', 0.12), imageModel('gpt-image-2', 0.3)],
+        models: [imageModel(`${prefix}seedream-5-0-pro`, 0.6), imageModel(`${prefix}seedream-5-0-flash`, 0.12), imageModel('gpt-image-2', 0.3)],
         billingCurrency: 'CNY',
         rateMultiplier: 1,
         imageRateIndependent: true,
@@ -124,7 +124,10 @@ describe('PlazaModelPricingTable', () => {
       }
     })
     const discountCell = 'td[data-label="modelPlaza.table.rate"]'
-    const [gpt, pro, flash] = wrapper.findAll('tbody tr')
+    const rows = wrapper.findAll('tbody tr')
+    const gpt = rows.find(row => row.get('td').text().startsWith('gpt-image-2'))!
+    const pro = rows.find(row => row.get('td').text().startsWith(`${prefix}seedream-5-0-pro`))!
+    const flash = rows.find(row => row.get('td').text().startsWith(`${prefix}seedream-5-0-flash`))!
     expect(gpt.get(discountCell).text()).toBe('1x')
     expect(pro.get(discountCell).text()).toBe('')
     expect(flash.get(discountCell).text()).toBe('')
@@ -133,6 +136,14 @@ describe('PlazaModelPricingTable', () => {
     await wrapper.setProps({ imageRateMultiplier: 0.8 })
     expect(pro.get(discountCell).text()).toBe('0.8x')
     expect(flash.get(discountCell).text()).toBe('0.8x')
+    await wrapper.setProps({ models: [
+      { ...imageModel(`${prefix}seedream-5-0-pro`, 0.6), pricing: null },
+      { ...imageModel(`${prefix}seedream-5-0-flash`, 0.12), pricing: null }
+    ] })
+    for (const row of wrapper.findAll('tbody tr')) {
+      expect(row.get(discountCell).text()).toBe('')
+      expect(row.text()).not.toMatch(/¥0\.(60|12)/)
+    }
     wrapper.unmount()
   })
 

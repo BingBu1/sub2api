@@ -60,7 +60,7 @@ export default {
   replying: '正在回复…',
   storageFail: '无法读写本机聊天记录，请检查浏览器存储。',
   originalVideo: '打开视频原文件',
-  group: '生图功能',
+  group: '生图/视频',
   canvas: '无限画布',
   image: '对话式生成',
   video: '视频对话式生成',
