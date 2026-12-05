@@ -24,19 +24,32 @@ describe('studio gateway', () => {
       { image_url: 'https://assets.example/input.png' }
     ])
   })
-  it('uses the Seedream generations contract for a hosted reference and preserves the model ID', async () => {
+  it('sends both uploaded and hosted Seedream references to generations', async () => {
     const fetch = vi.fn().mockResolvedValue(Response.json({ data: [{ url: 'https://assets.example/result.png' }] }))
     vi.stubGlobal('fetch', fetch)
-    const url = 'https://assets.example/input.png'
-    const id = 'seedream-5-0-pro'
-    await generateImage('test-only', id, 'new color', url, signal)
+    const references = ['data:image/png;base64,AAAA', 'https://assets.example/input.png']
+    await generateImage('test-only', 'seedream-5-0-flash', 'new color', references, signal)
     expect(fetch.mock.calls[0][0]).toBe('/v1/images/generations')
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
-      model: id, prompt: 'new color', n: 1, reference_image_urls: [url]
+      model: 'seedream-5-0-flash', prompt: 'new color', n: 1, reference_image_urls: references
     })
-    await expect(generateImage('test-only', id, 'new color', 'data:image/png;base64,AAAA', signal))
-      .rejects.toThrow('Seedream reference images require HTTPS URLs')
+    await expect(generateImage('test-only', 'seedream-5-0-flash', 'new color', 'data:image/gif;base64,AAAA', signal))
+      .rejects.toThrow('Seedream supports PNG, JPEG or WebP references')
     expect(fetch).toHaveBeenCalledTimes(1)
+  })
+  it('passes an uploaded video first frame using the selected provider contract', async () => {
+    const fetch = vi.fn().mockImplementation(() => Response.json({ id: 'fixture-video' }))
+    vi.stubGlobal('fetch', fetch)
+    const firstFrame = 'data:image/png;base64,AAAA'
+    await submitVideo('test-only', turn.model, turn.prompt, signal, { firstFrame })
+    await submitVideo('test-only', 'grok-imagine-video', turn.prompt, signal, { firstFrame })
+    expect(fetch.mock.calls[0][0]).toBe('/api/v3/contents/generations/tasks')
+    expect(JSON.parse(fetch.mock.calls[0][1].body).content).toEqual([
+      { type: 'text', text: turn.prompt },
+      { type: 'image_url', image_url: { url: firstFrame }, role: 'first_frame' }
+    ])
+    expect(fetch.mock.calls[1][0]).toBe('/v1/videos/generations')
+    expect(JSON.parse(fetch.mock.calls[1][1].body).image).toEqual({ url: firstFrame })
   })
   it('uses the same Seedance task after submission and keeps protected content on the gateway', async () => {
     const fetch = vi
