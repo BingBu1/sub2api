@@ -507,7 +507,8 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 
 	// 添加 SessionID（客户端显式会话标识；缺失/无效时保持 nil）
 	usageLog.SessionID = optionalTrimmedStringPtr(input.SessionID)
-	if strings.HasPrefix(result.ResponseID, "seedance:") {
+	if strings.HasPrefix(result.ResponseID, "seedance:") ||
+		(result.ImageCount > 0 && isSeedreamCompatibleImageModel(result.UpstreamModel)) {
 		policy, err := s.resolver.billingCurrency(ctx, apiKey.Group)
 		if err != nil {
 			return err
