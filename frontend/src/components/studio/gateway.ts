@@ -39,6 +39,9 @@ export interface ImageOptions {
 
 export const isSeedreamImage = (model: string) => /^(?:doubao-)?seedream-5-0-(?:pro|flash)$/i.test(model.trim())
 
+export const isSeedreamReference = (image: unknown): image is string =>
+  safeImage(image) && !/^data:image\/gif;/i.test(image)
+
 export async function generateImage(
   key: string,
   model: string,
@@ -59,7 +62,8 @@ export async function generateImage(
   let response: Response
   if (!references.length) response = await gateway('/v1/images/generations', key, signal, parameters)
   else if (isSeedreamImage(model)) {
-    if (!references.every(safeRemote)) throw new Error('Seedream reference images require HTTPS URLs')
+    if (!references.every(isSeedreamReference)) throw new Error('Seedream supports PNG, JPEG or WebP references')
+    // 91token accepts inline image data URLs in this array as well as hosted URLs.
     response = await gateway('/v1/images/generations', key, signal, {
       ...parameters,
       reference_image_urls: references

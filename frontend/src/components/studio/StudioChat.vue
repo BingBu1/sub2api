@@ -162,17 +162,21 @@
             </button>
           </div>
           <div v-if="supportsReferences" class="flex flex-wrap items-center gap-2 text-xs">
-            <button type="button" class="btn btn-secondary btn-sm" :disabled="busy || attaching || references.length >= referenceLimit" @click="picker?.click()">
-              ＋ {{ t(mode === 'image' ? 'studio.addImages' : 'studio.firstFrame') }}
+            <button type="button" class="btn btn-secondary btn-sm" :disabled="busy || attaching || (showReferences && references.length >= referenceLimit)" @click="picker?.click()">
+              ＋ {{ t(mode === 'image' ? 'studio.addImages' : 'studio.addFirstFrame') }}
             </button>
-            <input ref="picker" type="file" hidden :multiple="mode === 'image'" accept="image/png,image/jpeg,image/webp,image/gif" @change="selectFiles" />
-            <span class="text-gray-500">{{ references.length }}/{{ referenceLimit }} · {{ t('studio.imageDropHint') }}</span>
-            <div v-for="(image, index) in references" :key="index" class="relative">
-              <img :src="image" alt="" class="h-10 w-10 rounded object-cover" />
-              <button type="button" class="absolute -right-1 -top-1 rounded-full bg-gray-900 px-1 text-white" :aria-label="t('studio.clearRef')" :disabled="busy || attaching" @click="references.splice(index, 1)">×</button>
-            </div>
+            <input ref="picker" type="file" hidden :multiple="mode === 'image'" :accept="referenceFileTypes" @change="selectFiles" />
+            <span class="text-gray-500">
+              <template v-if="showReferences">{{ references.length }}/{{ referenceLimit }} · </template>{{ t('studio.imageDropHint') }}
+            </span>
+            <template v-if="showReferences">
+              <div v-for="(image, index) in references" :key="index" class="relative">
+                <img :src="image" :alt="t('studio.referenceImage')" class="h-10 w-10 rounded object-cover" />
+                <button type="button" class="absolute -right-1 -top-1 rounded-full bg-gray-900 px-1 text-white" :aria-label="t('studio.clearRef')" :disabled="busy || attaching" @click="references.splice(index, 1)">×</button>
+              </div>
+            </template>
           </div>
-          <label v-if="mode === 'image' && reusableImage && (!supportsReferences || !references.length)" class="flex items-center gap-1 text-xs">
+          <label v-if="mode === 'image' && reusableImage && !references.length" class="flex items-center gap-1 text-xs">
             <input v-model="withContext" type="checkbox" :disabled="busy" /> {{ t('studio.usePrevious') }}
           </label>
           <div v-if="mode === 'video' && seedance && videoMode === 'videoReference'" class="grid gap-2 sm:grid-cols-2">
@@ -187,7 +191,9 @@
             <input v-model="withContext" type="checkbox" :disabled="busy" /> {{ t('studio.continueVideo') }}
           </label>
           <textarea v-model="prompt" required maxlength="12000" rows="3" class="input w-full" :aria-label="t('studio.prompt')" :placeholder="t(mode === 'image' ? 'studio.emptyImage' : 'studio.emptyVideo')" :disabled="busy || loading" @keydown="promptKeydown" />
-          <p v-if="error" role="alert" class="break-words text-sm text-red-600 dark:text-red-400">{{ error }}</p>
+          <p v-if="error || invalidSeedreamReference" role="alert" class="break-words text-sm text-red-600 dark:text-red-400">
+            {{ error || t('studio.seedreamReferenceFormat') }}
+          </p>
           <div class="flex flex-wrap items-end gap-2 border-t border-gray-200 pt-2 dark:border-dark-700">
             <template v-if="mode === 'image' && imageControls">
               <label class="min-w-28 flex-1 text-xs">{{ t('studio.imageSize') }}
@@ -231,7 +237,7 @@ import { list } from '@/api/keys'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import type { ApiKey } from '@/types'
 import { readItems, removeItems, saveItem, safeRemote, type Mode, type Turn } from './storage'
-import { checkVideo, generateImage, isGrokVideo, isSeedance, isSeedreamImage, listModels, loadVideo, submitVideo, uploadedImage } from './gateway'
+import { checkVideo, generateImage, isGrokVideo, isSeedance, isSeedreamImage, isSeedreamReference, listModels, loadVideo, submitVideo, uploadedImage } from './gateway'
 const props = defineProps<{ owner: number; mode: Mode }>()
 const route = useRoute(),
   { t } = useI18n()
@@ -299,11 +305,19 @@ const videoModes = computed(() => seedance.value
 const videoURL = ref('')
 const referenceSeconds = ref<number | string>('')
 const seedreamImage = computed(() => props.mode === 'image' && isSeedreamImage(model.value))
-const supportsReferences = computed(() => props.mode === 'image' ? !seedreamImage.value : videoControls.value && videoMode.value === 'firstFrame')
-const reusableImage = computed(() => seedreamImage.value && !safeRemote(lastImage.value) ? undefined : lastImage.value)
+const supportsReferences = computed(() =>
+  props.mode === 'image' || (videoControls.value && videoMode.value !== 'videoReference')
+)
+const showReferences = computed(() => props.mode === 'image' || videoMode.value === 'firstFrame')
+const referenceFileTypes = computed(() => seedreamImage.value
+  ? 'image/png,image/jpeg,image/webp'
+  : 'image/png,image/jpeg,image/webp,image/gif')
+const invalidSeedreamReference = computed(() => seedreamImage.value && !references.value.every(isSeedreamReference))
+const reusableImage = computed(() => seedreamImage.value && !isSeedreamReference(lastImage.value) ? undefined : lastImage.value)
 const referenceLimit = computed(() => props.mode === 'image' ? 3 : 1)
 const canSend = computed(() => {
   if (!loaded.value || loading.value || fetchingModels.value || busy.value || removingFailed.value || attaching.value || !key.value || !prompt.value.trim() || !model.value.trim()) return false
+  if (invalidSeedreamReference.value) return false
   if (props.mode !== 'video' || !videoControls.value) return true
   if (videoMode.value === 'firstFrame') return references.value.length === 1
   if (videoMode.value !== 'videoReference') return true
@@ -449,19 +463,33 @@ function pasteFiles(event: ClipboardEvent) {
 }
 async function attachFiles(files?: ArrayLike<File>) {
   if (!files?.length || !supportsReferences.value || busy.value || attaching.value) return
+  const video = props.mode === 'video'
+  const available = video ? 1 : referenceLimit.value - references.value.length
+  if (available < 1) return
+  const selected = Array.from(files).slice(0, available)
+  const acceptedTypes = referenceFileTypes.value.split(',')
+  if (selected.some((file) => !acceptedTypes.includes(file.type))) {
+    error.value = t(seedreamImage.value ? 'studio.seedreamReferenceFormat' : 'studio.imageFile')
+    return
+  }
   const activeThread = thread.value
+  const activeModel = model.value
   const kind = videoMode.value
+  const stillActive = () => activeThread === thread.value && activeModel === model.value &&
+    kind === videoMode.value && !lifetime.signal.aborted
   attaching.value = true
   error.value = ''
   try {
-    const imported = await Promise.all(Array.from(files)
-      .slice(0, referenceLimit.value - references.value.length)
-      .map(uploadedImage))
-    if (thread.value === activeThread && kind === videoMode.value && !lifetime.signal.aborted) {
+    const imported = await Promise.all(selected.map(uploadedImage))
+    if (!stillActive()) return
+    if (video) {
+      references.value = imported
+      videoMode.value = 'firstFrame'
+    } else {
       references.value.push(...imported)
     }
   } catch {
-    error.value = t('studio.imageFile')
+    if (stillActive()) error.value = t(seedreamImage.value ? 'studio.seedreamReferenceFormat' : 'studio.imageFile')
   } finally {
     attaching.value = false
   }
@@ -472,7 +500,7 @@ async function send() {
   busy.value = true
   following = true
   error.value = ''
-  const previous = supportsReferences.value && references.value.length
+  const previous = references.value.length
     ? [...references.value]
     : (withContext.value ? reusableImage.value : undefined)
   const videoOptions = {
