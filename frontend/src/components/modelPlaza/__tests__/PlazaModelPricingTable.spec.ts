@@ -108,6 +108,34 @@ describe('PlazaModelPricingTable', () => {
     wrapper.unmount()
   })
 
+  it('leaves the discount cell blank for the fixed Seedream image prices', async () => {
+    function imageModel(name: string, price: number): PlazaModel {
+      const model = tokenModel({ name, platform: 'openai', official_pricing: null })
+      model.pricing = { ...model.pricing!, billing_mode: 'image', per_request_price: price }
+      return model
+    }
+    const wrapper = mount(PlazaModelPricingTable, {
+      props: {
+        models: [imageModel('doubao-seedream-5-0-pro', 0.6), imageModel('doubao-seedream-5-0-flash', 0.12), imageModel('gpt-image-2', 0.3)],
+        billingCurrency: 'CNY',
+        rateMultiplier: 1,
+        imageRateIndependent: true,
+        imageRateMultiplier: 1
+      }
+    })
+    const discountCell = 'td[data-label="modelPlaza.table.rate"]'
+    const [gpt, pro, flash] = wrapper.findAll('tbody tr')
+    expect(gpt.get(discountCell).text()).toBe('1x')
+    expect(pro.get(discountCell).text()).toBe('')
+    expect(flash.get(discountCell).text()).toBe('')
+    expect(pro.text()).toContain('¥0.60')
+    expect(flash.text()).toContain('¥0.12')
+    await wrapper.setProps({ imageRateMultiplier: 0.8 })
+    expect(pro.get(discountCell).text()).toBe('0.8x')
+    expect(flash.get(discountCell).text()).toBe('0.8x')
+    wrapper.unmount()
+  })
+
   it.each([
     { enabled: true, multiplier: 1, userRate: 0.05, expected: 1 },
     { enabled: true, multiplier: 0.5, userRate: null, expected: 0.5 },

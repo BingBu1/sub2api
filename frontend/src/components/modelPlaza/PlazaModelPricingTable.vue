@@ -292,11 +292,13 @@
               :title="t('modelPlaza.table.timePricingRateHint', { rate: effectiveRate, multiplier: period.multiplier })"
               >{{ periodRate(period) }}x</span
             >
-            <span
-              v-else-if="usesIndependentMediaRate(m)"
-              class="font-bold text-gray-700 dark:text-gray-300"
-              >{{ requestRate(m) }}x</span
-            >
+            <template v-else-if="usesIndependentMediaRate(m)">
+              <span
+                v-if="!hasSeedreamFixedPrice(m)"
+                class="font-bold text-gray-700 dark:text-gray-300"
+                >{{ requestRate(m) }}x</span
+              >
+            </template>
             <template v-else-if="hasCustomRate">
               <span class="mr-1 text-gray-400 line-through dark:text-dark-500">{{ rateMultiplier }}x</span>
               <span class="font-bold text-primary-600 dark:text-primary-400">{{ effectiveRate }}x</span>
@@ -441,6 +443,12 @@ function usesIndependentMediaRate(m: PlazaModel): boolean {
 /** 非 token 行的生效倍率，图片和视频可分别覆盖通用倍率。 */
 function requestRate(m: PlazaModel): number {
   return plazaRate(billingMode(m), props)
+}
+
+/** Seedream lists the already-discounted price per image. */
+function hasSeedreamFixedPrice(m: PlazaModel): boolean {
+  return billingMode(m) === BILLING_MODE_IMAGE && requestRate(m) === 1 &&
+    (m.name === 'doubao-seedream-5-0-pro' || m.name === 'doubao-seedream-5-0-flash')
 }
 
 /** 非 token 单价乘该行生效倍率，不换算为每百万 token。 */
