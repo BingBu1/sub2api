@@ -222,3 +222,41 @@ func TestAPIKeyAdmissionGrokRealtimeJoinsBeforeRelease(t *testing.T) {
 	require.Len(t, cache.releases, 1)
 	cache.mu.Unlock()
 }
+
+func TestAPIKeyTaskAdmissionOwnerOutlivesHTTPSubmission(t *testing.T) {
+	type valueKey struct{}
+	clientCtx, disconnect := context.WithCancel(context.WithValue(context.Background(), valueKey{}, "request value"))
+	defer disconnect()
+	submitCtx, finishSubmit := WithAPIKeyAdmissionOwner(clientCtx)
+	defer finishSubmit()
+	taskCtx, finishTask := WithAPIKeyTaskAdmissionOwner(submitCtx, time.Minute)
+	defer finishTask()
+	upstreamCtx, release := detachAPIKeyUpstreamContext(taskCtx)
+	defer release()
+
+	finishSubmit()
+	disconnect()
+	require.NoError(t, taskCtx.Err())
+	require.NoError(t, upstreamCtx.Err())
+	require.Equal(t, "request value", upstreamCtx.Value(valueKey{}))
+	deadline, ok := taskCtx.Deadline()
+	require.True(t, ok)
+	upstreamDeadline, ok := upstreamCtx.Deadline()
+	require.True(t, ok)
+	require.Equal(t, deadline, upstreamDeadline)
+
+	owner, ok := apiKeyAdmissionOwnerFromContext(taskCtx)
+	require.True(t, ok)
+	owner.cancel(ErrAPIKeySlotLeaseLost)
+	require.ErrorIs(t, context.Cause(upstreamCtx), ErrAPIKeySlotLeaseLost)
+	require.ErrorIs(t, context.Cause(taskCtx), ErrAPIKeySlotLeaseLost)
+	require.False(t, APIKeySlotLeaseLost(submitCtx))
+}
+
+func TestAPIKeyTaskAdmissionDeadlineCancelsDetachedUpstream(t *testing.T) {
+	taskCtx, finishTask := WithAPIKeyTaskAdmissionOwner(context.Background(), 0)
+	defer finishTask()
+	upstreamCtx, release := detachAPIKeyUpstreamContext(taskCtx)
+	defer release()
+	require.ErrorIs(t, upstreamCtx.Err(), context.DeadlineExceeded)
+}
