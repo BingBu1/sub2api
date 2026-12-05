@@ -34,6 +34,7 @@ export default {
   referenceImage: '参考图',
   addFirstFrame: '添加首帧图片',
   seedreamReferenceFormat: 'Seedream 参考图支持 12 MB 以内的 PNG、JPEG 或 WebP。请移除不支持的图片。',
+  imageTaskMissing: '图片任务已过期或无法查询。重新生成前请先查看使用记录。',
   imageDropHint: '支持粘贴、拖入或上传',
   firstFrame: '首帧参考',
   videoReference: '参考视频',

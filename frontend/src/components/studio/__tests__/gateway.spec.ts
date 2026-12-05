@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { generateImage, loadVideo, submitVideo, checkVideo } from '../gateway'
+import { checkImage, generateImage, loadVideo, submitSeedreamImage, submitVideo, checkVideo } from '../gateway'
 import type { Turn } from '../storage'
 const signal = new AbortController().signal
 const turn: Turn = {
@@ -24,18 +24,28 @@ describe('studio gateway', () => {
       { image_url: 'https://assets.example/input.png' }
     ])
   })
-  it('sends both uploaded and hosted Seedream references to generations', async () => {
-    const fetch = vi.fn().mockResolvedValue(Response.json({ data: [{ url: 'https://assets.example/result.png' }] }))
+  it('submits Seedream references once and polls the task for the result', async () => {
+    const task = 'imgtask_' + 'a'.repeat(32)
+    const image = 'https://assets.example/result.png'
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ id: task }, { status: 202 }))
+      .mockResolvedValueOnce(Response.json({ status: 'processing' }))
+      .mockResolvedValueOnce(Response.json({ status: 'completed', result: { data: [{ url: image }] } }))
     vi.stubGlobal('fetch', fetch)
     const references = ['data:image/png;base64,AAAA', 'https://assets.example/input.png']
-    await generateImage('test-only', 'seedream-5-0-flash', 'new color', references, signal)
-    expect(fetch.mock.calls[0][0]).toBe('/v1/images/generations')
+    expect(await submitSeedreamImage('test-only', 'seedream-5-0-flash', 'new color', references, signal)).toBe(task)
+    expect(fetch.mock.calls[0][0]).toBe('/v1/images/generations/seedream-task')
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
-      model: 'seedream-5-0-flash', prompt: 'new color', n: 1, reference_image_urls: references
+      model: 'seedream-5-0-flash', prompt: 'new color', n: 1, response_format: 'url', reference_image_urls: references
     })
-    await expect(generateImage('test-only', 'seedream-5-0-flash', 'new color', 'data:image/gif;base64,AAAA', signal))
+    expect(await checkImage('test-only', task, signal)).toEqual({ status: 'pending' })
+    expect(await checkImage('test-only', task, signal)).toEqual({ status: 'ready', images: [image] })
+    expect(fetch.mock.calls.slice(1).map(([path, options]) => [path, options.method])).toEqual([
+      [`/v1/images/tasks/${task}`, 'GET'], [`/v1/images/tasks/${task}`, 'GET']
+    ])
+    await expect(submitSeedreamImage('test-only', 'seedream-5-0-flash', 'new color', 'data:image/gif;base64,AAAA', signal))
       .rejects.toThrow('Seedream supports PNG, JPEG or WebP references')
-    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetch).toHaveBeenCalledTimes(3)
   })
   it('passes an uploaded video first frame using the selected provider contract', async () => {
     const fetch = vi.fn().mockImplementation(() => Response.json({ id: 'fixture-video' }))

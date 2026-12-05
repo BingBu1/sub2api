@@ -143,3 +143,52 @@ func TestAsyncImageHandlerDisabledReturns404(t *testing.T) {
 	// No task was created / persisted.
 	require.Empty(t, store.tasks)
 }
+
+func TestSeedreamTaskReturnsURLWithoutObjectStorage(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	store := &asyncImageMemoryStore{tasks: make(map[string]*service.ImageTaskRecord)}
+	tasks := service.NewImageTaskServiceWithOptions(store, time.Hour, time.Minute)
+	h := &AsyncImageHandler{tasks: tasks, execute: func(_ string, c *gin.Context) {
+		if c.Request.URL.Path != "/v1/images/generations" {
+			c.Status(http.StatusInternalServerError)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"data": []gin.H{
+			{"url": "https://example.test/result.png", "b64_json": "large-payload"},
+			{"url": "http://example.test/insecure.png"},
+		}})
+	}}
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set(string(middleware2.ContextKeyAPIKey), &service.APIKey{
+			ID: 9, UserID: 7, Group: &service.Group{ID: 3, Platform: service.PlatformOpenAI, AllowImageGeneration: true},
+		})
+		c.Next()
+	})
+	path := "/v1/images/generations/seedream-task"
+	router.POST(path, h.SubmitSeedream)
+	router.GET("/v1/images/tasks/:task_id", h.Get)
+	submit := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		return w
+	}
+	require.Equal(t, http.StatusBadRequest, submit(`{"model":"gpt-image-2","response_format":"url","prompt":"cat"}`).Code)
+	require.Equal(t, http.StatusBadRequest, submit(`{"model":"seedream-5-0-flash","response_format":"b64_json","prompt":"cat"}`).Code)
+	w := submit(`{"model":"seedream-5-0-pro","response_format":"url","prompt":"cat"}`)
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	var accepted service.ImageTask
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &accepted))
+	require.Eventually(t, func() bool {
+		got, err := tasks.Get(context.Background(), service.ImageTaskOwner{UserID: 7, APIKeyID: 9}, accepted.ID)
+		return err == nil && got.Status == service.ImageTaskStatusCompleted
+	}, time.Second, 10*time.Millisecond)
+	poll := httptest.NewRecorder()
+	router.ServeHTTP(poll, httptest.NewRequest(http.MethodGet, "/v1/images/tasks/"+accepted.ID, nil))
+	require.Equal(t, http.StatusOK, poll.Code)
+	var got service.ImageTask
+	require.NoError(t, json.Unmarshal(poll.Body.Bytes(), &got))
+	require.JSONEq(t, `{"data":[{"url":"https://example.test/result.png"}]}`, string(got.Result))
+}

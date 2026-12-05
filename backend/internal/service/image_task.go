@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -201,6 +202,39 @@ func (s *ImageTaskService) Complete(ctx context.Context, id string, statusCode i
 		result = rewritten
 	}
 	return s.finish(ctx, id, ImageTaskStatusCompleted, statusCode, result, nil)
+}
+
+// CompleteWithURLs stores only the HTTPS links returned by a Seedream task.
+// The standard async endpoint continues to require object storage.
+func (s *ImageTaskService) CompleteWithURLs(ctx context.Context, id string, statusCode int, result json.RawMessage) error {
+	type image struct {
+		URL string `json:"url"`
+	}
+	var upstream struct {
+		Data []image `json:"data"`
+	}
+	if json.Unmarshal(result, &upstream) == nil && len(upstream.Data) <= 4 {
+		images := make([]image, 0, len(upstream.Data))
+		for _, item := range upstream.Data {
+			if len(item.URL) > 8192 {
+				continue
+			}
+			link, err := url.Parse(item.URL)
+			if err == nil && link.Scheme == "https" && link.Hostname() != "" && link.User == nil {
+				images = append(images, item)
+			}
+		}
+		if len(images) > 0 {
+			encoded, err := json.Marshal(struct {
+				Data []image `json:"data"`
+			}{Data: images})
+			if err != nil {
+				return err
+			}
+			return s.finish(ctx, id, ImageTaskStatusCompleted, statusCode, encoded, nil)
+		}
+	}
+	return s.Fail(ctx, id, http.StatusBadGateway, imageTaskErrorJSON("api_error", "Seedream did not return a usable image link"))
 }
 
 func (s *ImageTaskService) Fail(ctx context.Context, id string, statusCode int, taskErr json.RawMessage) error {

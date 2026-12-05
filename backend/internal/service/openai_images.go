@@ -517,6 +517,10 @@ func isGeminiCompatibleImageModel(model string) bool {
 		(strings.HasSuffix(model, "-image") || strings.Contains(model, "-image-")))
 }
 
+func IsSeedreamCompatibleImageModel(model string) bool {
+	return isSeedreamCompatibleImageModel(model)
+}
+
 func isSeedreamCompatibleImageModel(model string) bool {
 	switch strings.ToLower(strings.TrimSpace(model)) {
 	case "doubao-seedream-5-0-pro", "doubao-seedream-5-0-flash", "seedream-5-0-pro", "seedream-5-0-flash":
@@ -718,6 +722,9 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesAPIKey(
 	upstreamReq, err := s.buildOpenAIImagesRequest(upstreamCtx, c, account, forwardBody, forwardContentType, token, parsed.Endpoint)
 	if err != nil {
 		return nil, err
+	}
+	if seedream {
+		upstreamReq = upstreamReq.WithContext(WithHTTPUpstreamProfile(upstreamReq.Context(), HTTPUpstreamProfileSeedream))
 	}
 
 	proxyURL := ""

@@ -34,6 +34,7 @@ export default {
   referenceImage: 'Reference image',
   addFirstFrame: 'Add first-frame image',
   seedreamReferenceFormat: 'Seedream accepts PNG, JPEG or WebP references up to 12 MB. Remove any unsupported images.',
+  imageTaskMissing: 'The image task has expired or is unavailable. Check your usage before generating again.',
   imageDropHint: 'Paste, drop or upload',
   firstFrame: 'First frame',
   videoReference: 'Reference video',
