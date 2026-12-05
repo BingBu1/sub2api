@@ -87,6 +87,18 @@ func TestSeedreamForwardingAndPerImageBilling(t *testing.T) {
 					plaza.fillDisplayPricing(ctx, display, group)
 					require.InDelta(t, model.priceCNY, *display.Pricing.PerRequestPrice, 1e-9)
 					require.InDelta(t, *display.Pricing.PerRequestPrice*float64(tc.count), cost.ActualCost, 1e-9)
+					usageRepo := &openAIRecordUsageLogRepoStub{inserted: true}
+					user := &User{ID: 17}
+					key.ID, key.User = 18, user
+					recording := newOpenAIRecordUsageServiceForTest(usageRepo, &openAIRecordUsageUserRepoStub{}, &openAIRecordUsageSubRepoStub{}, nil)
+					recording.billingService, recording.resolver = billing, resolver
+					result.RequestID = "seedream-currency-test"
+					require.NoError(t, recording.RecordUsage(ctx, &OpenAIRecordUsageInput{Result: result, APIKey: key, User: user, Account: account}))
+					require.NotNil(t, usageRepo.lastLog.BillingCurrency)
+					require.Equal(t, "CNY", *usageRepo.lastLog.BillingCurrency)
+					require.NotNil(t, usageRepo.lastLog.BillingUSDToCNY)
+					require.Equal(t, fx, *usageRepo.lastLog.BillingUSDToCNY)
+					require.InDelta(t, cost.ActualCost, usageRepo.lastLog.ActualCost, 1e-9)
 				})
 			}
 		})
