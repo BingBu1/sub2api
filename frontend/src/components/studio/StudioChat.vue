@@ -171,10 +171,10 @@
               <img :src="image" alt="" class="h-10 w-10 rounded object-cover" />
               <button type="button" class="absolute -right-1 -top-1 rounded-full bg-gray-900 px-1 text-white" :aria-label="t('studio.clearRef')" :disabled="busy || attaching" @click="references.splice(index, 1)">×</button>
             </div>
-            <label v-if="mode === 'image' && !references.length && lastImage" class="flex items-center gap-1">
-              <input v-model="withContext" type="checkbox" :disabled="busy" /> {{ t('studio.usePrevious') }}
-            </label>
           </div>
+          <label v-if="mode === 'image' && reusableImage && (!supportsReferences || !references.length)" class="flex items-center gap-1 text-xs">
+            <input v-model="withContext" type="checkbox" :disabled="busy" /> {{ t('studio.usePrevious') }}
+          </label>
           <div v-if="mode === 'video' && seedance && videoMode === 'videoReference'" class="grid gap-2 sm:grid-cols-2">
             <label class="text-xs">{{ t('studio.referenceVideoURL') }}
               <input v-model.trim="videoURL" class="input mt-1 w-full" type="url" placeholder="https://…" required :disabled="busy" />
@@ -231,7 +231,7 @@ import { list } from '@/api/keys'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import type { ApiKey } from '@/types'
 import { readItems, removeItems, saveItem, safeRemote, type Mode, type Turn } from './storage'
-import { checkVideo, generateImage, isGrokVideo, isSeedance, listModels, loadVideo, submitVideo, uploadedImage } from './gateway'
+import { checkVideo, generateImage, isGrokVideo, isSeedance, isSeedreamImage, listModels, loadVideo, submitVideo, uploadedImage } from './gateway'
 const props = defineProps<{ owner: number; mode: Mode }>()
 const route = useRoute(),
   { t } = useI18n()
@@ -298,7 +298,9 @@ const videoModes = computed(() => seedance.value
   : (['textVideo', 'firstFrame'] as const))
 const videoURL = ref('')
 const referenceSeconds = ref<number | string>('')
-const supportsReferences = computed(() => props.mode === 'image' || (videoControls.value && videoMode.value === 'firstFrame'))
+const seedreamImage = computed(() => props.mode === 'image' && isSeedreamImage(model.value))
+const supportsReferences = computed(() => props.mode === 'image' ? !seedreamImage.value : videoControls.value && videoMode.value === 'firstFrame')
+const reusableImage = computed(() => seedreamImage.value && !safeRemote(lastImage.value) ? undefined : lastImage.value)
 const referenceLimit = computed(() => props.mode === 'image' ? 3 : 1)
 const canSend = computed(() => {
   if (!loaded.value || loading.value || fetchingModels.value || busy.value || removingFailed.value || attaching.value || !key.value || !prompt.value.trim() || !model.value.trim()) return false
@@ -376,7 +378,7 @@ watch([key, modelRefresh], async ([selected], [previous], cleanup) => {
     const ids = await listModels(selected.key, request.signal)
     if (request.signal.aborted) return
     const pattern =
-      props.mode === 'video' ? /video|seedance|hailuo|veo/i : /image|imagine|banana|imagen|绘图|生图/i
+      props.mode === 'video' ? /video|seedance|hailuo|veo/i : /image|imagine|banana|imagen|seedream|绘图|生图/i
     models.value = ids.filter((id) => pattern.test(id) && (props.mode !== 'image' || !/video/i.test(id)))
     manualModel.value = !models.value.length
     model.value = models.value.includes(current) ? current : models.value[0] || current
@@ -470,7 +472,9 @@ async function send() {
   busy.value = true
   following = true
   error.value = ''
-  const previous = references.value.length ? [...references.value] : (withContext.value ? lastImage.value : undefined)
+  const previous = supportsReferences.value && references.value.length
+    ? [...references.value]
+    : (withContext.value ? reusableImage.value : undefined)
   const videoOptions = {
     duration: duration.value, resolution: resolution.value, ratio: ratio.value,
     firstFrame: videoMode.value === 'firstFrame' ? references.value[0] : undefined,

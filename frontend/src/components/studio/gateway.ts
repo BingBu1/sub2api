@@ -37,6 +37,8 @@ export interface ImageOptions {
   count?: number
 }
 
+export const isSeedreamImage = (model: string) => /^(?:doubao-)?seedream-5-0-(?:pro|flash)$/i.test(model.trim())
+
 export async function generateImage(
   key: string,
   model: string,
@@ -56,7 +58,13 @@ export async function generateImage(
   }
   let response: Response
   if (!references.length) response = await gateway('/v1/images/generations', key, signal, parameters)
-  else if (references.some(safeRemote) || /grok-imagine/i.test(model)) {
+  else if (isSeedreamImage(model)) {
+    if (!references.every(safeRemote)) throw new Error('Seedream reference images require HTTPS URLs')
+    response = await gateway('/v1/images/generations', key, signal, {
+      ...parameters,
+      reference_image_urls: references
+    })
+  } else if (references.some(safeRemote) || /grok-imagine/i.test(model)) {
     response = await gateway('/v1/images/edits', key, signal, {
       ...parameters,
       images: references.map((image_url) => ({ image_url }))

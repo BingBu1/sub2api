@@ -24,6 +24,20 @@ describe('studio gateway', () => {
       { image_url: 'https://assets.example/input.png' }
     ])
   })
+  it('uses the Seedream generations contract for a hosted reference and preserves the model ID', async () => {
+    const fetch = vi.fn().mockResolvedValue(Response.json({ data: [{ url: 'https://assets.example/result.png' }] }))
+    vi.stubGlobal('fetch', fetch)
+    const url = 'https://assets.example/input.png'
+    const id = 'seedream-5-0-pro'
+    await generateImage('test-only', id, 'new color', url, signal)
+    expect(fetch.mock.calls[0][0]).toBe('/v1/images/generations')
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
+      model: id, prompt: 'new color', n: 1, reference_image_urls: [url]
+    })
+    await expect(generateImage('test-only', id, 'new color', 'data:image/png;base64,AAAA', signal))
+      .rejects.toThrow('Seedream reference images require HTTPS URLs')
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
   it('uses the same Seedance task after submission and keeps protected content on the gateway', async () => {
     const fetch = vi
       .fn()
