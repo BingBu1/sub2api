@@ -65,6 +65,7 @@ func TestSeedreamForwardingAndPerImageBilling(t *testing.T) {
 					}}
 					result, err := svc.ForwardImages(ctx, c, account, body, parsed, "")
 					require.Equal(t, "https://compatible.example/v1/images/generations", upstream.lastReq.URL.String())
+					require.Equal(t, HTTPUpstreamProfileSeedream, HTTPUpstreamProfileFromContext(upstream.lastReq.Context()))
 					require.Equal(t, model.upstream, gjson.GetBytes(upstream.lastBody, "model").String())
 					for _, field := range []string{"prompt", "n", "resolution", "ratio", "reference_image_urls"} {
 						require.Equal(t, gjson.GetBytes(body, field).Raw, gjson.GetBytes(upstream.lastBody, field).Raw)

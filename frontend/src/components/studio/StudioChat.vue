@@ -79,7 +79,7 @@
       >
         {{ t('studio.poll') }}
       </button>
-      <template v-if="turn.task && turn.status === 'ready'">
+      <template v-if="mode === 'video' && turn.task && turn.status === 'ready'">
         <button
           v-if="!videos[turn.id]"
           class="btn btn-secondary"
@@ -237,7 +237,7 @@ import { list } from '@/api/keys'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import type { ApiKey } from '@/types'
 import { readItems, removeItems, saveItem, safeRemote, type Mode, type Turn } from './storage'
-import { checkVideo, generateImage, isGrokVideo, isSeedance, isSeedreamImage, isSeedreamReference, listModels, loadVideo, submitVideo, uploadedImage } from './gateway'
+import { checkImage, checkVideo, generateImage, isGrokVideo, isSeedance, isSeedreamImage, isSeedreamReference, listModels, loadVideo, submitSeedreamImage, submitVideo, uploadedImage } from './gateway'
 const props = defineProps<{ owner: number; mode: Mode }>()
 const route = useRoute(),
   { t } = useI18n()
@@ -435,7 +435,7 @@ onMounted(async () => {
       if (page >= data.pages || !data.items.length) break
     }
     keyId.value = keys.value[0]?.id
-    if (props.mode === 'video' && !lifetime.signal.aborted) {
+    if (!lifetime.signal.aborted) {
       pollVisible()
       timer = setInterval(pollVisible, 6000)
     }
@@ -533,7 +533,10 @@ async function send() {
     return
   }
   try {
-    if (props.mode === 'image') {
+    if (props.mode === 'image' && isSeedreamImage(modelId)) {
+      turn.imageTask = await submitSeedreamImage(selected.key, modelId, text, previous, lifetime.signal)
+      turn.status = 'pending'
+    } else if (props.mode === 'image') {
       turn.images = await generateImage(selected.key, modelId, text, previous, lifetime.signal, imageControls.value ? {
         size: imageSize.value, quality: gptImage.value ? imageQuality.value : undefined, count: imageCount.value
       } : undefined)
@@ -564,10 +567,10 @@ async function send() {
 }
 function pollVisible() {
   if (document.hidden) return
-  for (const turn of visible.value) if (turn.status === 'pending' && !turn.error) void poll(turn)
+  for (const turn of visible.value) if (turn.status === 'pending' && (turn.imageTask || (turn.task && !turn.error))) void poll(turn)
 }
 async function poll(turn: Turn) {
-  if (checking.value.has(turn.id)) return
+  if ((!turn.task && !turn.imageTask) || checking.value.has(turn.id)) return
   const selected = keys.value.find((k) => k.id === turn.keyId)
   if (!selected) {
     turn.error = t('studio.keyMissing')
@@ -575,11 +578,22 @@ async function poll(turn: Turn) {
   }
   checking.value.add(turn.id)
   try {
-    const update = await checkVideo(selected.key, turn, lifetime.signal)
+    const update = turn.imageTask
+      ? await checkImage(selected.key, turn.imageTask, lifetime.signal)
+      : await checkVideo(selected.key, turn, lifetime.signal)
     Object.assign(turn, { error: undefined }, update)
     if (update.status !== 'pending') await save(turn)
   } catch (e) {
-    if (!lifetime.signal.aborted) turn.error = message(e)
+    if (!lifetime.signal.aborted) {
+      const status = (e as { status?: number } | null)?.status
+      if (props.mode === 'image' && status === 404) {
+        turn.status = 'failed'
+        turn.error = t('studio.imageTaskMissing')
+        await save(turn)
+      } else {
+        turn.error = message(e)
+      }
+    }
   } finally {
     checking.value.delete(turn.id)
   }

@@ -20,7 +20,7 @@ export async function gateway(path: string, key: string, signal: AbortSignal, bo
     const detail = await response.json().catch(() => ({}))
     throw Object.assign(
       new Error(String(detail?.error?.message || detail?.message || `HTTP ${response.status}`).slice(0, 350)),
-      { code: detail?.error?.code || detail?.code }
+      { code: detail?.error?.code || detail?.code, status: response.status }
     )
   }
   return response
@@ -61,14 +61,7 @@ export async function generateImage(
   }
   let response: Response
   if (!references.length) response = await gateway('/v1/images/generations', key, signal, parameters)
-  else if (isSeedreamImage(model)) {
-    if (!references.every(isSeedreamReference)) throw new Error('Seedream supports PNG, JPEG or WebP references')
-    // 91token accepts inline image data URLs in this array as well as hosted URLs.
-    response = await gateway('/v1/images/generations', key, signal, {
-      ...parameters,
-      reference_image_urls: references
-    })
-  } else if (references.some(safeRemote) || /grok-imagine/i.test(model)) {
+  else if (references.some(safeRemote) || /grok-imagine/i.test(model)) {
     response = await gateway('/v1/images/edits', key, signal, {
       ...parameters,
       images: references.map((image_url) => ({ image_url }))
@@ -82,7 +75,33 @@ export async function generateImage(
     }
     response = await gateway('/v1/images/edits', key, signal, form)
   }
-  const results = (await response.json()).data as { b64_json?: string; url?: string }[] | undefined
+  return readImageResults(await response.json())
+}
+
+export async function submitSeedreamImage(
+  key: string, model: string, prompt: string, previous: string | string[] | undefined, signal: AbortSignal
+) {
+  const references = typeof previous === 'string' ? [previous] : previous || []
+  if (!references.every(isSeedreamReference)) throw new Error('Seedream supports PNG, JPEG or WebP references')
+  const response = await gateway('/v1/images/generations/seedream-task', key, signal, {
+    model, prompt, n: 1, response_format: 'url',
+    ...(references.length ? { reference_image_urls: references } : {})
+  })
+  const { id } = await response.json()
+  if (typeof id !== 'string' || !/^imgtask_[a-f0-9]{32}$/.test(id)) throw new Error('Invalid image task ID')
+  return id
+}
+
+export async function checkImage(key: string, task: string, signal: AbortSignal) {
+  const response = await gateway(`/v1/images/tasks/${encodeURIComponent(task)}`, key, signal)
+  const result = await response.json()
+  if (result.status === 'completed') return { status: 'ready' as const, images: readImageResults(result.result) }
+  if (result.status === 'failed') return { status: 'failed' as const, error: String(result.error?.message || 'Image generation failed').slice(0, 350) }
+  return { status: 'pending' as const }
+}
+
+function readImageResults(payload: { data?: { b64_json?: string; url?: string }[] }) {
+  const results = payload?.data
   const images = (results || []).flatMap((result) => {
     if (result.b64_json) {
       const mime = result.b64_json.startsWith('/9j/') ? 'jpeg' : result.b64_json.startsWith('UklGR') ? 'webp' : 'png'

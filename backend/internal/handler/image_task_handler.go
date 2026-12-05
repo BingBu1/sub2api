@@ -17,6 +17,7 @@ import (
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
+	"github.com/tidwall/gjson"
 	"go.uber.org/zap"
 )
 
@@ -49,7 +50,20 @@ func (h *AsyncImageHandler) pollable() bool {
 // Submit accepts the same payload as the synchronous Images endpoint and
 // returns before the upstream image generation begins.
 func (h *AsyncImageHandler) Submit(c *gin.Context) {
-	if !h.enabled() {
+	h.submit(c, false)
+}
+
+// SubmitSeedream uses the shared task pipeline with a bounded, URL-only result.
+func (h *AsyncImageHandler) SubmitSeedream(c *gin.Context) {
+	if !h.pollable() {
+		imageTaskError(c, service.ErrImageTaskUnavailable)
+		return
+	}
+	h.submit(c, true)
+}
+
+func (h *AsyncImageHandler) submit(c *gin.Context, seedream bool) {
+	if !seedream && !h.enabled() {
 		imageTaskJSONError(c, http.StatusNotFound, "not_found_error", "async image tasks are not enabled")
 		return
 	}
@@ -88,6 +102,11 @@ func (h *AsyncImageHandler) Submit(c *gin.Context) {
 		imageTaskJSONError(c, http.StatusBadRequest, "invalid_request_error", "Request body is empty")
 		return
 	}
+	if seedream && (platform != service.PlatformOpenAI || isMultipartImagesContentType(c.GetHeader("Content-Type")) ||
+		!service.IsSeedreamCompatibleImageModel(gjson.GetBytes(body, "model").String()) || gjson.GetBytes(body, "response_format").String() != "url") {
+		imageTaskJSONError(c, http.StatusBadRequest, "invalid_request_error", "Seedream tasks require a Seedream model and response_format set to url")
+		return
+	}
 	if asyncImageRequestStreams(c.GetHeader("Content-Type"), body) {
 		imageTaskJSONError(c, http.StatusBadRequest, "invalid_request_error", "streaming image requests cannot be submitted as asynchronous tasks")
 		return
@@ -122,7 +141,7 @@ func (h *AsyncImageHandler) Submit(c *gin.Context) {
 		"poll_url":   pollURL,
 	})
 
-	go h.run(task.ID, platform, taskCtx, recorder, cancel)
+	go h.run(task.ID, platform, taskCtx, recorder, cancel, seedream)
 }
 
 func (h *AsyncImageHandler) checkSecurityAuditBeforeSubmit(c *gin.Context, apiKey *service.APIKey, platform string, body []byte) bool {
@@ -220,7 +239,7 @@ func (h *AsyncImageHandler) executeWithGateway(platform string, c *gin.Context) 
 	h.openAI.Images(c)
 }
 
-func (h *AsyncImageHandler) run(taskID, platform string, taskCtx *gin.Context, recorder *httptest.ResponseRecorder, cancel context.CancelFunc) {
+func (h *AsyncImageHandler) run(taskID, platform string, taskCtx *gin.Context, recorder *httptest.ResponseRecorder, cancel context.CancelFunc, urlOnly bool) {
 	defer cancel()
 	defer func() {
 		if recovered := recover(); recovered != nil {
@@ -244,7 +263,11 @@ func (h *AsyncImageHandler) run(taskID, platform string, taskCtx *gin.Context, r
 			h.failTask(taskID, http.StatusBadGateway, imageTaskErrorPayload("api_error", "upstream returned an invalid image response"))
 			return
 		}
-		if err := h.tasks.Complete(context.Background(), taskID, statusCode, json.RawMessage(body)); err != nil {
+		complete := h.tasks.Complete
+		if urlOnly {
+			complete = h.tasks.CompleteWithURLs
+		}
+		if err := complete(context.Background(), taskID, statusCode, json.RawMessage(body)); err != nil {
 			logger.L().Error("image_task.complete_store_failed", zap.String("task_id", taskID), zap.Error(err))
 		}
 		return
@@ -267,7 +290,7 @@ func newAsyncImageContext(c *gin.Context, body []byte, timeoutDuration time.Dura
 		return io.NopCloser(bytes.NewReader(body)), nil
 	}
 	request.ContentLength = int64(len(body))
-	request.URL.Path = strings.TrimSuffix(request.URL.Path, "/async")
+	request.URL.Path = strings.TrimSuffix(strings.TrimSuffix(request.URL.Path, "/async"), "/seedream-task")
 
 	taskCtx := c.Copy()
 	recorder := httptest.NewRecorder()

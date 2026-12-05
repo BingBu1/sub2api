@@ -1037,6 +1037,8 @@ func (s *httpUpstreamService) resolvePoolSettings(isolation string, accountConcu
 
 func (s *httpUpstreamService) applyProfilePoolSettings(settings poolSettings, profile service.HTTPUpstreamProfile) poolSettings {
 	switch profile {
+	case service.HTTPUpstreamProfileSeedream:
+		settings.responseHeaderTimeout = 4 * time.Minute
 	case service.HTTPUpstreamProfileOpenAI:
 		settings.responseHeaderTimeout = 0
 		if s != nil && s.cfg != nil && s.cfg.Gateway.OpenAIResponseHeaderTimeout > 0 {
@@ -1140,6 +1142,10 @@ func (s *httpUpstreamService) resolveProtocolMode(profile service.HTTPUpstreamPr
 	}
 	if profile == service.HTTPUpstreamProfileGrok {
 		return upstreamProtocolModeGrok
+	}
+	// The Seedream proxy can drop idle HTTP/2 connections while an image renders.
+	if profile == service.HTTPUpstreamProfileSeedream {
+		return upstreamProtocolModeOpenAIH1
 	}
 	if profile == service.HTTPUpstreamProfileOpenAIHarvest {
 		return upstreamProtocolModeOpenAIH1NoReuse
