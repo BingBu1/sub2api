@@ -23,7 +23,22 @@ func WithAPIKeyAdmissionOwner(ctx context.Context) (context.Context, context.Can
 	if HasAPIKeyAdmissionOwner(ctx) {
 		return ctx, func() {}
 	}
-	control, cancelControl := context.WithCancelCause(context.WithoutCancel(ctx))
+	return withAPIKeyAdmissionOwner(ctx, context.WithoutCancel(ctx))
+}
+
+// WithAPIKeyTaskAdmissionOwner keeps authentication values while replacing the
+// HTTP admission owner with one whose lifetime is bounded by the task deadline.
+func WithAPIKeyTaskAdmissionOwner(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	task, cancelTask := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+	request, cancelOwner := withAPIKeyAdmissionOwner(task, task)
+	return request, func() {
+		cancelOwner()
+		cancelTask()
+	}
+}
+
+func withAPIKeyAdmissionOwner(ctx, controlParent context.Context) (context.Context, context.CancelFunc) {
+	control, cancelControl := context.WithCancelCause(controlParent)
 	request, cancelRequest := context.WithCancelCause(ctx)
 	owner := &apiKeyAdmissionOwner{ctx: control, cancel: func(err error) {
 		cancelControl(err)
