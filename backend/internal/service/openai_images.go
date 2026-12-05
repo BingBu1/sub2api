@@ -239,6 +239,11 @@ func (s *OpenAIGatewayService) ParseOpenAIImagesRequest(c *gin.Context, body []b
 	if err := validateCompatibleImagesModel(req.Model); err != nil {
 		return nil, err
 	}
+	if isSeedreamCompatibleImageModel(req.Model) {
+		if err := validateSeedreamImagesRequest(req); err != nil {
+			return nil, err
+		}
+	}
 	req.SizeTier = normalizeOpenAIImageSizeTier(req.Size)
 	req.RequiredCapability = classifyOpenAIImagesCapability(req)
 	return req, nil
@@ -512,8 +517,30 @@ func isGeminiCompatibleImageModel(model string) bool {
 		(strings.HasSuffix(model, "-image") || strings.Contains(model, "-image-")))
 }
 
+func isSeedreamCompatibleImageModel(model string) bool {
+	switch strings.ToLower(strings.TrimSpace(model)) {
+	case "doubao-seedream-5-0-pro", "doubao-seedream-5-0-flash", "seedream-5-0-pro", "seedream-5-0-flash":
+		return true
+	default:
+		return false
+	}
+}
+
+func validateSeedreamImagesRequest(req *OpenAIImagesRequest) error {
+	if req.Endpoint != openAIImagesGenerationsEndpoint || req.Multipart || req.Stream {
+		return fmt.Errorf("Seedream requires a synchronous JSON request to /v1/images/generations")
+	}
+	if req.Prompt == "" {
+		return fmt.Errorf("Seedream requires a prompt")
+	}
+	if n := gjson.GetBytes(req.Body, "n"); n.Exists() && (n.Num != float64(req.N) || req.N > 4) {
+		return fmt.Errorf("Seedream n must be an integer from 1 to 4")
+	}
+	return nil
+}
+
 func validateCompatibleImagesModel(model string) error {
-	if isGeminiCompatibleImageModel(model) {
+	if isGeminiCompatibleImageModel(model) || isSeedreamCompatibleImageModel(model) {
 		return nil
 	}
 	return validateOpenAIImagesModel(model)
@@ -522,7 +549,7 @@ func validateCompatibleImagesModel(model string) error {
 // RequiredCapabilityForModel also applies the API-key-only fence when channel
 // mapping introduces a compatible provider model after request parsing.
 func (req *OpenAIImagesRequest) RequiredCapabilityForModel(model string) OpenAIImagesCapability {
-	if isGeminiCompatibleImageModel(model) {
+	if isGeminiCompatibleImageModel(model) || isSeedreamCompatibleImageModel(model) {
 		return OpenAIImagesCapabilityAPIKey
 	}
 	return req.RequiredCapability
@@ -544,7 +571,7 @@ func classifyOpenAIImagesCapability(req *OpenAIImagesRequest) OpenAIImagesCapabi
 	if req == nil {
 		return OpenAIImagesCapabilityNative
 	}
-	if isGeminiCompatibleImageModel(req.Model) {
+	if isGeminiCompatibleImageModel(req.Model) || isSeedreamCompatibleImageModel(req.Model) {
 		return OpenAIImagesCapabilityAPIKey
 	}
 	if req.ExplicitModel || req.ExplicitSize {
@@ -654,6 +681,14 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesAPIKey(
 	upstreamModel := account.GetMappedModel(requestModel)
 	if err := validateCompatibleImagesModel(upstreamModel); err != nil {
 		return nil, err
+	}
+	seedream := isSeedreamCompatibleImageModel(upstreamModel)
+	if seedream {
+		if err := validateSeedreamImagesRequest(parsed); err != nil {
+			upstreamErr := &OpenAIImagesUpstreamError{StatusCode: http.StatusBadRequest, ErrorType: "invalid_request_error", Message: err.Error()}
+			writeOpenAIImagesUpstreamErrorResponse(c, upstreamErr)
+			return nil, upstreamErr
+		}
 	}
 	SetOpsUpstreamModel(c, upstreamModel)
 	logger.LegacyPrintf(
@@ -806,7 +841,7 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesAPIKey(
 			ImageOutputSizes: imageOutputSizes,
 		}, nil
 	} else {
-		nonStreamUsage, nonStreamCount, nonStreamSizes, err := s.handleOpenAIImagesNonStreamingResponse(upstreamCtx, resp, c, account, parsed)
+		nonStreamUsage, nonStreamCount, nonStreamSizes, err := s.handleOpenAIImagesNonStreamingResponse(upstreamCtx, resp, c, account, parsed, seedream)
 		if err != nil {
 			return nil, err
 		}
@@ -814,7 +849,12 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesAPIKey(
 		if nonStreamCount > 0 {
 			imageCount = nonStreamCount
 		}
+		var billingModel string
+		if seedream {
+			billingModel = parsed.Model
+		}
 		return &OpenAIForwardResult{
+			BillingModel:     billingModel,
 			RequestID:        resp.Header.Get("x-request-id"),
 			UpstreamHeaders:  resp.Header,
 			Usage:            usage,
@@ -985,12 +1025,21 @@ func (s *OpenAIGatewayService) handleOpenAIImagesNonStreamingResponse(
 	c *gin.Context,
 	account *Account,
 	parsed *OpenAIImagesRequest,
+	requireImageOutput bool,
 ) (OpenAIUsage, int, []string, error) {
 	body, err := ReadUpstreamResponseBody(resp.Body, s.cfg, c, openAITooLargeError)
 	if err != nil {
 		return OpenAIUsage{}, 0, nil, err
 	}
 	body = s.backfillOpenAIImagesB64JSON(ctx, account, parsed, body)
+	count := extractOpenAIImageCountFromJSONBytes(body)
+	if requireImageOutput && count == 0 {
+		upstreamErr := &OpenAIImagesUpstreamError{
+			StatusCode: http.StatusBadGateway, ErrorType: "upstream_error", Message: "Images API returned no image output",
+		}
+		writeOpenAIImagesUpstreamErrorResponse(c, upstreamErr)
+		return OpenAIUsage{}, 0, nil, upstreamErr
+	}
 	responseheaders.WriteFilteredHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)
 	contentType := "application/json"
 	if s.cfg != nil && !s.cfg.Security.ResponseHeaders.Enabled {
@@ -1001,7 +1050,7 @@ func (s *OpenAIGatewayService) handleOpenAIImagesNonStreamingResponse(
 	c.Data(resp.StatusCode, contentType, body)
 
 	usage, _ := extractOpenAIUsageFromJSONBytes(body)
-	return usage, extractOpenAIImageCountFromJSONBytes(body), collectOpenAIResponseImageOutputSizesFromJSONBytes(body), nil
+	return usage, count, collectOpenAIResponseImageOutputSizesFromJSONBytes(body), nil
 }
 
 func (s *OpenAIGatewayService) handleOpenAIImagesStreamingResponse(
