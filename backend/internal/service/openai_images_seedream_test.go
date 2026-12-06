@@ -67,9 +67,11 @@ func TestSeedreamForwardingAndPerImageBilling(t *testing.T) {
 					require.Equal(t, "https://compatible.example/v1/images/generations", upstream.lastReq.URL.String())
 					require.Equal(t, HTTPUpstreamProfileSeedream, HTTPUpstreamProfileFromContext(upstream.lastReq.Context()))
 					require.Equal(t, model.upstream, gjson.GetBytes(upstream.lastBody, "model").String())
-					for _, field := range []string{"prompt", "n", "resolution", "ratio", "reference_image_urls"} {
+					for _, field := range []string{"prompt", "n", "resolution", "ratio"} {
 						require.Equal(t, gjson.GetBytes(body, field).Raw, gjson.GetBytes(upstream.lastBody, field).Raw)
 					}
+					require.Equal(t, gjson.GetBytes(body, "reference_image_urls").Raw, gjson.GetBytes(upstream.lastBody, "image").Raw)
+					require.False(t, gjson.GetBytes(upstream.lastBody, "reference_image_urls").Exists())
 					if tc.count == 0 {
 						var upstreamErr *OpenAIImagesUpstreamError
 						require.ErrorAs(t, err, &upstreamErr)

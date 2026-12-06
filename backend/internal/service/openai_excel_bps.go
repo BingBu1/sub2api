@@ -155,21 +155,12 @@ func (s *OpenAIGatewayService) CloseExcelBPSImages() error {
 	}
 	s.excelBPSImagesMu.Lock()
 	defer s.excelBPSImagesMu.Unlock()
-	return errors.Join(s.seedreamReferences.Close(), s.excelBPSImages.Close())
+	return s.excelBPSImages.Close()
 }
 
 // ServeExcelBPSImage allows the upstream to retrieve an unguessable temporary URL.
 func (s *OpenAIGatewayService) ServeExcelBPSImage(c *gin.Context) {
 	c.Header("Cache-Control", "private, no-store")
-	if strings.HasPrefix(c.Param("token"), seedreamTokenPrefix) {
-		s.excelBPSImagesMu.Lock()
-		relay := s.seedreamReferences
-		s.excelBPSImagesMu.Unlock()
-		request := c.Request.Clone(c.Request.Context())
-		request.URL.Path = basispoints.ImageRelayPath + strings.TrimPrefix(c.Param("token"), seedreamTokenPrefix)
-		relay.ServeHTTP(c.Writer, request)
-		return
-	}
 	relay, err := s.excelBPSImageRelay(c.Request.Context())
 	if err != nil || relay == nil {
 		http.NotFound(c.Writer, c.Request)

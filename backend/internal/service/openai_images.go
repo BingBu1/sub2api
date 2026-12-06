@@ -8,9 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"github.com/Wei-Shaw/sub2api/internal/service/basispoints"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -710,14 +708,9 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesAPIKey(
 		return nil, err
 	}
 	if seedream {
-		forwardBody, err = s.prepareSeedreamReferences(ctx, forwardBody)
+		forwardBody, err = seedreamUpstreamReferences(forwardBody)
 		if err != nil {
-			status := http.StatusBadRequest
-			kind := "invalid_request_error"
-			if errors.Is(err, basispoints.ErrImageRelayStorage) || errors.Is(err, basispoints.ErrImageRelayFull) {
-				status, kind = http.StatusServiceUnavailable, "api_error"
-			}
-			failure := &OpenAIImagesUpstreamError{StatusCode: status, ErrorType: kind, Message: err.Error()}
+			failure := &OpenAIImagesUpstreamError{StatusCode: http.StatusBadRequest, ErrorType: "invalid_request_error", Message: err.Error()}
 			writeOpenAIImagesUpstreamErrorResponse(c, failure)
 			return nil, failure
 		}
