@@ -35,12 +35,58 @@ export interface ImageOptions {
   size?: string
   quality?: string
   count?: number
+  platform?: string
 }
 
 export const isSeedreamImage = (model: string) => /^(?:doubao-)?seedream-5-0-(?:pro|flash)$/i.test(model.trim())
 
 export const isSeedreamReference = (image: unknown): image is string =>
   safeImage(image) && !/^data:image\/gif;/i.test(image)
+
+function inlineImage(reference: string) {
+  const comma = reference.indexOf(',')
+  return { mimeType: reference.slice(5, reference.indexOf(';')).toLowerCase(), data: reference.slice(comma + 1) }
+}
+
+interface GeminiImagePart {
+  inlineData?: { mimeType?: string; data?: string }
+  fileData?: { mimeType?: string; fileUri?: string }
+  thought?: boolean
+}
+
+async function generateGeminiImage(key: string, model: string, prompt: string, references: string[], signal: AbortSignal) {
+  const images = await Promise.all(references.map(async reference => {
+    if (safeRemote(reference)) {
+      // A prior hosted result can belong to a separate CDN. Only the gateway receives the API key.
+      const response = await fetch(reference, { signal, credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error' })
+      if (!response.ok) throw new Error(`Reference image: HTTP ${response.status}`)
+      reference = await uploadedImage(await response.blob())
+    }
+    return { inlineData: inlineImage(reference) }
+  }))
+  const response = await gateway(`/v1beta/models/${encodeURIComponent(model)}:generateContent`, key, signal, {
+    contents: [{ role: 'user', parts: [...images, { text: prompt }] }],
+    generationConfig: { responseModalities: ['TEXT', 'IMAGE'] }
+  })
+  const payload = await response.json() as {
+    candidates?: { content?: { parts?: GeminiImagePart[] }; finishReason?: string }[]
+    promptFeedback?: { blockReason?: string }
+  }
+  const results = (payload.candidates || []).flatMap(candidate => (candidate.content?.parts || []).flatMap(part => {
+    if (part.thought) return []
+    const media = part.inlineData
+    if (media?.mimeType && media.data) {
+      const image = `data:${media.mimeType};base64,${media.data}`
+      if (safeImage(image)) return [image]
+    }
+    return safeRemote(part.fileData?.fileUri) && part.fileData?.mimeType?.startsWith('image/') ? [part.fileData.fileUri] : []
+  }))
+  if (!results.length) {
+    const reason = payload.promptFeedback?.blockReason || payload.candidates?.[0]?.finishReason
+    throw new Error(`Gemini returned no image${reason ? ` (${reason})` : ''}`)
+  }
+  return results
+}
 
 export async function generateImage(
   key: string,
@@ -52,6 +98,9 @@ export async function generateImage(
 ) {
   const references = typeof previous === 'string' ? [previous] : previous || []
   if (!references.every(safeImage)) throw new Error('Invalid image URL')
+  if (options.platform === 'gemini' || (!options.platform && /^gemini-/i.test(model))) {
+    return generateGeminiImage(key, model, prompt, references, signal)
+  }
   const parameters = {
     model,
     prompt,
@@ -70,7 +119,9 @@ export async function generateImage(
     const form = new FormData()
     for (const [field, value] of Object.entries(parameters)) form.set(field, String(value))
     for (const [index, reference] of references.entries()) {
-      const blob = await (await fetch(reference, { signal })).blob()
+      const { mimeType, data } = inlineImage(reference)
+      const bytes = Uint8Array.from(atob(data), char => char.charCodeAt(0))
+      const blob = new Blob([bytes], { type: mimeType })
       form.append(references.length === 1 ? 'image' : 'image[]', blob, `image-${index}.${blob.type.split('/')[1]}`)
     }
     response = await gateway('/v1/images/edits', key, signal, form)
@@ -194,7 +245,7 @@ export async function loadVideo(key: string, turn: Turn, signal: AbortSignal) {
     extension: blob.type.includes('webm') ? 'webm' : blob.type.includes('quicktime') ? 'mov' : 'mp4'
   }
 }
-export async function uploadedImage(file: File) {
+export async function uploadedImage(file: Blob) {
   if (file.size > 12 * 1024 * 1024 || !/^image\/(png|jpeg|webp|gif)$/.test(file.type))
     throw new Error('imageFile')
   return asDataURL(file)

@@ -13,6 +13,31 @@ const turn: Turn = {
 }
 afterEach(() => vi.unstubAllGlobals())
 describe('studio gateway', () => {
+  it('sends both uploaded references directly as multipart files under the production CSP', async () => {
+    const fetch = vi.fn().mockResolvedValue(Response.json({ data: [{ url: 'https://assets.example/result.png' }] }))
+    vi.stubGlobal('fetch', fetch)
+    await generateImage('test-only', 'gpt-image-2', 'combine', ['data:image/png;base64,AAE=', 'data:image/jpeg;base64,AgME'], signal, { quality: 'medium' })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    const [path, request] = fetch.mock.calls[0]
+    expect(path).toBe('/v1/images/edits')
+    expect(request.body.get('quality')).toBe('medium')
+    expect(request.body.getAll('image[]').map((file: File) => [file.type, file.size])).toEqual([['image/png', 2], ['image/jpeg', 3]])
+  })
+  it('sends Gemini native image parts and reads the returned image alongside text', async () => {
+    const fetch = vi.fn().mockResolvedValue(Response.json({ candidates: [{ content: { parts: [
+      { text: 'Done' }, { inlineData: { mimeType: 'image/webp', data: 'AAE=' } }
+    ] } }] }))
+    vi.stubGlobal('fetch', fetch)
+    const result = await generateImage('test-only', 'gemini-3-pro-image', 'combine', ['data:image/png;base64,AAE=', 'data:image/jpeg;base64,AgME'], signal, { platform: 'gemini' })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    const [path, request] = fetch.mock.calls[0]
+    expect(path).toBe('/v1beta/models/gemini-3-pro-image:generateContent')
+    expect(JSON.parse(request.body).contents[0].parts).toEqual([
+      { inlineData: { mimeType: 'image/png', data: 'AAE=' } },
+      { inlineData: { mimeType: 'image/jpeg', data: 'AgME' } }, { text: 'combine' }
+    ])
+    expect(result).toEqual(['data:image/webp;base64,AAE='])
+  })
   it('passes a prior hosted image via the existing edits contract', async () => {
     const fetch = vi
       .fn()
