@@ -1,4 +1,8 @@
 export default {
+  usedReferences: 'References used',
+  reuseReferences: 'Use again',
+  missingReference: 'Attach the referenced image before generating.',
+
   removeFailed: 'Delete failed record',
   clearFailed: 'Clear failed records in this conversation',
   removeFailedHint: 'Delete the selected failed records from this browser?',

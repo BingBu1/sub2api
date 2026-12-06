@@ -477,6 +477,7 @@ type OpenAIGatewayService struct {
 	excelBPSWarmCancel     context.CancelFunc
 	excelBPSWarmDone       chan struct{}
 	excelBPSWarmStopped    bool
+	seedreamReferences     *basispoints.ImageRelay
 	excelBPSImagesMu       sync.Mutex
 	excelBPSImages         *basispoints.ImageRelay
 	excelBPSImageAdmission excelBPSImageAdmission

@@ -9,6 +9,7 @@ export interface Turn {
   image?: string
   images?: string[]
   task?: string
+  references?: string[]
   imageTask?: string
   remoteVideo?: string
   error?: string

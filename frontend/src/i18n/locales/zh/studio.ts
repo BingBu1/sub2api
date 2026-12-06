@@ -1,4 +1,8 @@
 export default {
+  usedReferences: '本轮参考图',
+  reuseReferences: '再次使用',
+  missingReference: '请先添加对应编号的参考图，再生成。',
+
   removeFailed: '删除失败记录',
   clearFailed: '清除本对话失败记录',
   removeFailedHint: '从当前浏览器删除所选的失败记录？',

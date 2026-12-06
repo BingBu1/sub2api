@@ -8,7 +8,9 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"github.com/Wei-Shaw/sub2api/internal/service/basispoints"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -706,6 +708,19 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesAPIKey(
 	forwardBody, forwardContentType, err := rewriteOpenAIImagesModel(body, parsed.ContentType, upstreamModel)
 	if err != nil {
 		return nil, err
+	}
+	if seedream {
+		forwardBody, err = s.prepareSeedreamReferences(ctx, forwardBody)
+		if err != nil {
+			status := http.StatusBadRequest
+			kind := "invalid_request_error"
+			if errors.Is(err, basispoints.ErrImageRelayStorage) || errors.Is(err, basispoints.ErrImageRelayFull) {
+				status, kind = http.StatusServiceUnavailable, "api_error"
+			}
+			failure := &OpenAIImagesUpstreamError{StatusCode: status, ErrorType: kind, Message: err.Error()}
+			writeOpenAIImagesUpstreamErrorResponse(c, failure)
+			return nil, failure
+		}
 	}
 	// 生图是长耗时、上游侧已产生实际成本的操作：客户端中途断开不应连带取消上游请求。
 	// detachStreamUpstreamContext 在非流式时原样返回请求 context，于是客户端一断开

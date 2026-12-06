@@ -64,6 +64,11 @@
       </div>
       <p class="text-xs text-gray-500">{{ turn.model }} · {{ t(`studio.${turn.status}`) }}</p>
       <p v-if="turn.error" class="break-words text-sm text-red-600">{{ turn.error }}</p>
+      <div v-if="turn.references?.length" class="flex items-center gap-2 text-xs">
+        <span>{{ t('studio.usedReferences') }}</span>
+        <img v-for="(src, index) in turn.references" :key="index" :src="src" :alt="`${t('studio.referenceImage')} ${index + 1}`" class="h-9 w-9 rounded object-cover" referrerpolicy="no-referrer" />
+        <button type="button" class="btn btn-secondary btn-sm" :disabled="busy || attaching" @click="references = [...turn.references]">{{ t('studio.reuseReferences') }}</button>
+      </div>
       <img
         v-for="(image, index) in turn.images || (turn.image ? [turn.image] : [])" :key="index"
         :src="image"
@@ -172,6 +177,7 @@
             <template v-if="showReferences">
               <div v-for="(image, index) in references" :key="index" class="relative">
                 <img :src="image" :alt="t('studio.referenceImage')" class="h-10 w-10 rounded object-cover" />
+                <button v-if="seedreamImage" type="button" class="text-xs text-primary-600" :disabled="busy" @click="mentionReference(index)">@{{ t('studio.referenceImage') }}{{ index + 1 }}</button>
                 <button type="button" class="absolute -right-1 -top-1 rounded-full bg-gray-900 px-1 text-white" :aria-label="t('studio.clearRef')" :disabled="busy || attaching" @click="references.splice(index, 1)">×</button>
               </div>
             </template>
@@ -191,6 +197,11 @@
             <input v-model="withContext" type="checkbox" :disabled="busy" /> {{ t('studio.continueVideo') }}
           </label>
           <textarea v-model="prompt" required maxlength="12000" rows="3" class="input w-full" :aria-label="t('studio.prompt')" :placeholder="t(mode === 'image' ? 'studio.emptyImage' : 'studio.emptyVideo')" :disabled="busy || loading" @keydown="promptKeydown" />
+          <div v-if="seedreamImage && /[@＠]$/.test(prompt) && references.length" class="flex gap-2" :aria-label="t('studio.referenceImage')">
+            <button v-for="(src, index) in references" :key="index" class="btn btn-secondary btn-sm" type="button" @click="mentionReference(index)">
+              <img :src="src" alt="" class="h-6 w-6 rounded object-cover" />{{ t('studio.referenceImage') }}{{ index + 1 }}
+            </button>
+          </div>
           <p v-if="error || invalidSeedreamReference" role="alert" class="break-words text-sm text-red-600 dark:text-red-400">
             {{ error || t('studio.seedreamReferenceFormat') }}
           </p>
@@ -334,6 +345,9 @@ function toggleModel() {
   manualModel.value = !manualModel.value
   if (!manualModel.value && !models.value.includes(model.value)) model.value = models.value[0] || ''
 }
+function mentionReference(index: number) {
+  prompt.value = prompt.value.replace(/[@＠]$/, '') + `@${t('studio.referenceImage')}${index + 1} `
+}
 function promptKeydown(event: KeyboardEvent) {
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return
   event.preventDefault()
@@ -372,7 +386,9 @@ function newThread() {
 }
 watch(thread, () => {
   prompt.value = ''
-  references.value = []
+  references.value = props.mode === 'image'
+    ? [...(turns.value.filter(turn => turn.thread === thread.value).at(-1)?.references || [])]
+    : []
   videoURL.value = ''
   referenceSeconds.value = ''
   withContext.value = true
@@ -503,6 +519,15 @@ async function send() {
   const previous = references.value.length
     ? [...references.value]
     : (withContext.value ? reusableImage.value : undefined)
+  let requestPrompt = text
+  if (seedreamImage.value) {
+    const inputs = typeof previous === 'string' ? [previous] : previous || []
+    const mentions = /[@＠](?:参考图|reference(?: image)?)([0-9]*)/gi
+    if ([...text.matchAll(mentions)].some(match => !inputs.length || (match[1] && (+match[1] < 1 || +match[1] > inputs.length)))) {
+      error.value = t('studio.missingReference'); busy.value = false; return
+    }
+    requestPrompt = text.replace(mentions, (_, number) => number ? `图${number}` : (inputs.length === 1 ? '图1' : '参考图片'))
+  }
   const videoOptions = {
     duration: duration.value, resolution: resolution.value, ratio: ratio.value,
     firstFrame: videoMode.value === 'firstFrame' ? references.value[0] : undefined,
@@ -524,6 +549,7 @@ async function send() {
     keyId: selected.id,
     model: modelId,
     prompt: text,
+    ...(seedreamImage.value && previous ? { references: typeof previous === 'string' ? [previous] : [...previous] } : {}),
     status: 'sending'
   })
   const turn = turns.value[turns.value.length - 1]
@@ -534,7 +560,7 @@ async function send() {
   }
   try {
     if (props.mode === 'image' && isSeedreamImage(modelId)) {
-      turn.imageTask = await submitSeedreamImage(selected.key, modelId, text, previous, lifetime.signal)
+      turn.imageTask = await submitSeedreamImage(selected.key, modelId, requestPrompt, previous, lifetime.signal)
       turn.status = 'pending'
     } else if (props.mode === 'image') {
       turn.images = await generateImage(selected.key, modelId, text, previous, lifetime.signal, {
@@ -553,7 +579,7 @@ async function send() {
       turn.status = 'pending'
     }
     prompt.value = ''
-    references.value = []
+    if (!isSeedreamImage(modelId)) references.value = []
     videoURL.value = ''
     referenceSeconds.value = ''
   } catch (e) {
