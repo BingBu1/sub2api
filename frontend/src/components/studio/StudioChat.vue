@@ -537,9 +537,10 @@ async function send() {
       turn.imageTask = await submitSeedreamImage(selected.key, modelId, text, previous, lifetime.signal)
       turn.status = 'pending'
     } else if (props.mode === 'image') {
-      turn.images = await generateImage(selected.key, modelId, text, previous, lifetime.signal, imageControls.value ? {
-        size: imageSize.value, quality: gptImage.value ? imageQuality.value : undefined, count: imageCount.value
-      } : undefined)
+      turn.images = await generateImage(selected.key, modelId, text, previous, lifetime.signal, {
+        platform: selected.group?.platform,
+        ...(imageControls.value ? { size: imageSize.value, quality: gptImage.value ? imageQuality.value : undefined, count: imageCount.value } : {})
+      })
       turn.status = 'ready'
     } else {
       turn.task = await submitVideo(
