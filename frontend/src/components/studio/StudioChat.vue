@@ -215,6 +215,23 @@
                 </select>
               </label>
             </template>
+            <template v-else-if="seedreamImage">
+              <label class="min-w-28 flex-1 text-xs">{{ t('studio.aspectRatio') }}
+                <select v-model="seedreamRatio" class="input mt-1 w-full" :disabled="busy">
+                  <option v-for="value in ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9']" :key="value">{{ value }}</option>
+                </select>
+              </label>
+              <label class="text-xs">{{ t('studio.resolution') }}
+                <select v-model="seedreamResolution" class="input mt-1 w-full" :disabled="busy">
+                  <option>1K</option><option>2K</option>
+                </select>
+              </label>
+              <label class="text-xs">{{ t('studio.imageCount') }}
+                <select v-model.number="seedreamCount" class="input mt-1 w-full" :disabled="busy">
+                  <option v-for="n in 4" :key="n" :value="n">{{ n }}</option>
+                </select>
+              </label>
+            </template>
             <template v-else-if="mode === 'image' && imageControls">
               <label class="min-w-28 flex-1 text-xs">{{ t('studio.imageSize') }}
                 <select v-model="imageSize" class="input mt-1 w-full" :disabled="busy">
@@ -303,6 +320,9 @@ const error = ref('')
 const ideas = computed(() => props.mode === 'image' ? ['productPhoto', 'illustration', 'landscape'] : ['productShot', 'cinematic'])
 const imageSize = ref('')
 const geminiImage = computed(() => /image|banana/i.test(model.value) && (key.value?.group?.platform === 'gemini' || /^gemini-/i.test(model.value)))
+const seedreamResolution = ref<'1K' | '2K'>('2K')
+const seedreamRatio = ref('1:1')
+const seedreamCount = ref(1)
 const geminiSize = ref('')
 const geminiRatio = ref('')
 const imageQuality = ref('')
@@ -572,7 +592,9 @@ async function send() {
   }
   try {
     if (props.mode === 'image' && isSeedreamImage(modelId)) {
-      turn.imageTask = await submitSeedreamImage(selected.key, modelId, requestPrompt, previous, lifetime.signal)
+      turn.imageTask = await submitSeedreamImage(selected.key, modelId, requestPrompt, previous, lifetime.signal, {
+        resolution: seedreamResolution.value, ratio: seedreamRatio.value, count: seedreamCount.value
+      })
       turn.status = 'pending'
     } else if (props.mode === 'image') {
       turn.images = await generateImage(selected.key, modelId, text, previous, lifetime.signal, {

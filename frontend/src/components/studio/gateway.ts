@@ -145,12 +145,14 @@ export async function generateImage(
 }
 
 export async function submitSeedreamImage(
-  key: string, model: string, prompt: string, previous: string | string[] | undefined, signal: AbortSignal
+  key: string, model: string, prompt: string, previous: string | string[] | undefined, signal: AbortSignal,
+  options: { resolution?: '1K' | '2K'; ratio?: string; count?: number } = {}
 ) {
   const references = typeof previous === 'string' ? [previous] : previous || []
   if (!references.every(isSeedreamReference)) throw new Error('Seedream supports PNG, JPEG or WebP references')
   const response = await gateway('/v1/images/generations/seedream-task', key, signal, {
-    model, prompt, n: 1, response_format: 'url',
+    model, prompt, n: options.count ?? 1, response_format: 'url',
+    resolution: options.resolution, ratio: options.ratio,
     ...(references.length ? { reference_image_urls: references } : {})
   })
   const { id } = await response.json()

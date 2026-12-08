@@ -72,10 +72,12 @@ describe('studio gateway', () => {
       .mockResolvedValueOnce(Response.json({ status: 'completed', result: { data: [{ url: image }] } }))
     vi.stubGlobal('fetch', fetch)
     const references = ['data:image/png;base64,AAAA', 'https://assets.example/input.png']
-    expect(await submitSeedreamImage('test-only', 'seedream-5-0-flash', 'new color', references, signal)).toBe(task)
+    expect(await submitSeedreamImage('test-only', 'seedream-5-0-flash', 'new color', references, signal, {
+      resolution: '1K', ratio: '16:9', count: 2
+    })).toBe(task)
     expect(fetch.mock.calls[0][0]).toBe('/v1/images/generations/seedream-task')
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
-      model: 'seedream-5-0-flash', prompt: 'new color', n: 1, response_format: 'url', reference_image_urls: references
+      model: 'seedream-5-0-flash', prompt: 'new color', n: 2, resolution: '1K', ratio: '16:9', response_format: 'url', reference_image_urls: references
     })
     expect(await checkImage('test-only', task, signal)).toEqual({ status: 'pending' })
     expect(await checkImage('test-only', task, signal)).toEqual({ status: 'ready', images: [image] })
