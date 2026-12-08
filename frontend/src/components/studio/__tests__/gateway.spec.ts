@@ -38,6 +38,20 @@ describe('studio gateway', () => {
     ])
     expect(result).toEqual(['data:image/webp;base64,AAE='])
   })
+  it('returns the signed Gemini image URL when media2 omits the MIME type', async () => {
+    const url = 'https://assets.example/output?signature=test'
+    const fetch = vi.fn().mockResolvedValue(Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [
+      { fileData: { fileUri: url } }, { fileData: { fileUri: 'https://assets.example/movie', mimeType: 'video/mp4' } },
+      { fileData: { fileUri: 'javascript:alert(1)' } }
+    ] } }] }))
+    vi.stubGlobal('fetch', fetch)
+    const imageConfig = { imageSize: '2K', aspectRatio: '1:1' }
+    expect(await generateImage('test-only', 'gemini-3.1-flash-image', 'pear', undefined, signal, { imageConfig, inlineDelivery: true })).toEqual([url])
+    expect(JSON.parse(fetch.mock.calls[0][1].body).generationConfig).toMatchObject({
+      imageConfig, responseFormat: { image: { delivery: 'inline' } }
+    })
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
   it('passes a prior hosted image via the existing edits contract', async () => {
     const fetch = vi
       .fn()

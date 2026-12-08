@@ -25,7 +25,13 @@ export async function gateway(path: string, key: string, signal: AbortSignal, bo
   }
   return response
 }
-export async function listModels(key: string, signal: AbortSignal): Promise<string[]> {
+export async function listModels(key: string, signal: AbortSignal, platform?: string): Promise<string[]> {
+  if (platform === 'gemini') {
+    const result = await (await gateway('/v1beta/models', key, signal)).json()
+    return (result.models || []).map((item: { name?: string }) => item.name)
+      .filter((name: unknown): name is string => typeof name === 'string')
+      .map((name: string) => name.replace(/^models\//, ''))
+  }
   const result = await (await gateway('/v1/models', key, signal)).json()
   return (result.data || [])
     .map((item: { id: string }) => item.id)
@@ -36,6 +42,8 @@ export interface ImageOptions {
   quality?: string
   count?: number
   platform?: string
+  inlineDelivery?: boolean
+  imageConfig?: { imageSize?: string; aspectRatio?: string }
 }
 
 export const isSeedreamImage = (model: string) => /^(?:doubao-)?seedream-5-0-(?:pro|flash)$/i.test(model.trim())
@@ -54,7 +62,7 @@ interface GeminiImagePart {
   thought?: boolean
 }
 
-async function generateGeminiImage(key: string, model: string, prompt: string, references: string[], signal: AbortSignal) {
+async function generateGeminiImage(key: string, model: string, prompt: string, references: string[], signal: AbortSignal, options: ImageOptions) {
   const images = await Promise.all(references.map(async reference => {
     if (safeRemote(reference)) {
       // A prior hosted result can belong to a separate CDN. Only the gateway receives the API key.
@@ -66,7 +74,11 @@ async function generateGeminiImage(key: string, model: string, prompt: string, r
   }))
   const response = await gateway(`/v1beta/models/${encodeURIComponent(model)}:generateContent`, key, signal, {
     contents: [{ role: 'user', parts: [...images, { text: prompt }] }],
-    generationConfig: { responseModalities: ['TEXT', 'IMAGE'] }
+    generationConfig: {
+      responseModalities: ['TEXT', 'IMAGE'],
+      ...(options.imageConfig ? { imageConfig: options.imageConfig } : {}),
+      ...(options.inlineDelivery ? { responseFormat: { image: { delivery: 'inline' } } } : {})
+    }
   })
   const payload = await response.json() as {
     candidates?: { content?: { parts?: GeminiImagePart[] }; finishReason?: string }[]
@@ -75,11 +87,14 @@ async function generateGeminiImage(key: string, model: string, prompt: string, r
   const results = (payload.candidates || []).flatMap(candidate => (candidate.content?.parts || []).flatMap(part => {
     if (part.thought) return []
     const media = part.inlineData
-    if (media?.mimeType && media.data) {
-      const image = `data:${media.mimeType};base64,${media.data}`
+    if (media?.data) {
+      const mimeType = media.mimeType || (/^iVBORw0KGgo/.test(media.data) ? 'image/png' : /^\/9j\//.test(media.data) ? 'image/jpeg' : '')
+      const image = `data:${mimeType};base64,${media.data}`
       if (safeImage(image)) return [image]
     }
-    return safeRemote(part.fileData?.fileUri) && part.fileData?.mimeType?.startsWith('image/') ? [part.fileData.fileUri] : []
+    const file = part.fileData
+    // Media2 can omit the MIME type for a signed image URL.
+    return safeRemote(file?.fileUri) && (!file.mimeType || file.mimeType.startsWith('image/')) ? [file.fileUri] : []
   }))
   if (!results.length) {
     const reason = payload.promptFeedback?.blockReason || payload.candidates?.[0]?.finishReason
@@ -99,7 +114,7 @@ export async function generateImage(
   const references = typeof previous === 'string' ? [previous] : previous || []
   if (!references.every(safeImage)) throw new Error('Invalid image URL')
   if (options.platform === 'gemini' || (!options.platform && /^gemini-/i.test(model))) {
-    return generateGeminiImage(key, model, prompt, references, signal)
+    return generateGeminiImage(key, model, prompt, references, signal, options)
   }
   const parameters = {
     model,

@@ -69,13 +69,10 @@
         <img v-for="(src, index) in turn.references" :key="index" :src="src" :alt="`${t('studio.referenceImage')} ${index + 1}`" class="h-9 w-9 rounded object-cover" referrerpolicy="no-referrer" />
         <button type="button" class="btn btn-secondary btn-sm" :disabled="busy || attaching" @click="references = [...turn.references]">{{ t('studio.reuseReferences') }}</button>
       </div>
-      <img
-        v-for="(image, index) in turn.images || (turn.image ? [turn.image] : [])" :key="index"
-        :src="image"
-        :alt="t('studio.imageResult')"
-        class="max-h-96 max-w-full rounded-lg object-contain"
-        referrerpolicy="no-referrer"
-      />
+      <div v-for="(image, index) in turn.images || (turn.image ? [turn.image] : [])" :key="index">
+        <img :src="image" :alt="t('studio.imageResult')" class="max-h-96 max-w-full rounded-lg object-contain" referrerpolicy="no-referrer" />
+        <a :href="image" :download="safeRemote(image) ? undefined : `image-${index + 1}`" target="_blank" rel="noopener noreferrer" class="text-xs underline">{{ t(safeRemote(image) ? 'studio.openOriginalImage' : 'studio.download') }}</a>
+      </div>
       <button
         v-if="turn.status === 'pending'"
         class="btn btn-secondary btn-sm"
@@ -206,7 +203,19 @@
             {{ error || t('studio.seedreamReferenceFormat') }}
           </p>
           <div class="flex flex-wrap items-end gap-2 border-t border-gray-200 pt-2 dark:border-dark-700">
-            <template v-if="mode === 'image' && imageControls">
+            <template v-if="mode === 'image' && geminiImage">
+              <label class="min-w-28 flex-1 text-xs">{{ t('studio.resolution') }}
+                <select v-model="geminiSize" class="input mt-1 w-full" :disabled="busy">
+                  <option value="">{{ t('studio.automatic') }}</option><option v-for="size in ['1K', '2K', '4K']" :key="size">{{ size }}</option>
+                </select>
+              </label>
+              <label class="text-xs">{{ t('studio.aspectRatio') }}
+                <select v-model="geminiRatio" class="input mt-1 w-full" :disabled="busy">
+                  <option value="">{{ t('studio.automatic') }}</option><option v-for="value in ['1:1', '16:9', '9:16', '4:3', '3:4']" :key="value">{{ value }}</option>
+                </select>
+              </label>
+            </template>
+            <template v-else-if="mode === 'image' && imageControls">
               <label class="min-w-28 flex-1 text-xs">{{ t('studio.imageSize') }}
                 <select v-model="imageSize" class="input mt-1 w-full" :disabled="busy">
                   <option value="">{{ t('studio.automatic') }}</option>
@@ -293,6 +302,9 @@ const modelRefresh = ref(0)
 const error = ref('')
 const ideas = computed(() => props.mode === 'image' ? ['productPhoto', 'illustration', 'landscape'] : ['productShot', 'cinematic'])
 const imageSize = ref('')
+const geminiImage = computed(() => /image|banana/i.test(model.value) && (key.value?.group?.platform === 'gemini' || /^gemini-/i.test(model.value)))
+const geminiSize = ref('')
+const geminiRatio = ref('')
 const imageQuality = ref('')
 const imageCount = ref(1)
 const gptImage = computed(() => /gpt-image/i.test(model.value))
@@ -405,7 +417,7 @@ watch([key, modelRefresh], async ([selected], [previous], cleanup) => {
   manualModel.value = false
   if (!selected) return
   try {
-    const ids = await listModels(selected.key, request.signal)
+    const ids = await listModels(selected.key, request.signal, selected.group?.platform)
     if (request.signal.aborted) return
     const pattern =
       props.mode === 'video' ? /video|seedance|hailuo|veo/i : /image|imagine|banana|imagen|seedream|绘图|生图/i
@@ -565,6 +577,11 @@ async function send() {
     } else if (props.mode === 'image') {
       turn.images = await generateImage(selected.key, modelId, text, previous, lifetime.signal, {
         platform: selected.group?.platform,
+        // Media2 supports returning image bytes so saved Nano Banana turns survive URL expiry.
+        inlineDelivery: geminiImage.value && selected.group_id === 20,
+        ...(geminiImage.value && (geminiSize.value || geminiRatio.value) ? {
+          imageConfig: { imageSize: geminiSize.value || undefined, aspectRatio: geminiRatio.value || undefined }
+        } : {}),
         ...(imageControls.value ? { size: imageSize.value, quality: gptImage.value ? imageQuality.value : undefined, count: imageCount.value } : {})
       })
       turn.status = 'ready'

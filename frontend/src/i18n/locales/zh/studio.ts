@@ -115,6 +115,7 @@ export default {
   ready: '已完成',
   failed: '未完成',
   preview: '预览视频',
+  openOriginalImage: '打开原图',
   download: '下载',
   poll: '查询进度',
   interrupted: '页面在提交期间关闭。请先检查使用记录，再决定是否重新生成。',
