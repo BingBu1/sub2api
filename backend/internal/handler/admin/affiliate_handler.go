@@ -51,8 +51,10 @@ func (h *AffiliateHandler) ListUsers(c *gin.Context) {
 //
 // Both fields are optional and applied independently.
 type UpdateAffiliateUserRequest struct {
-	AffCode              *string  `json:"aff_code"`
-	AffRebateRatePercent *float64 `json:"aff_rebate_rate_percent"`
+	AffRebateDurationDays *int     `json:"aff_rebate_duration_days"`
+	ClearRebateDuration   bool     `json:"clear_rebate_duration"`
+	AffCode               *string  `json:"aff_code"`
+	AffRebateRatePercent  *float64 `json:"aff_rebate_rate_percent"`
 	// ClearRebateRate explicitly clears the per-user rate (sets it to NULL).
 	// Used to disambiguate from "field not provided".
 	ClearRebateRate bool `json:"clear_rebate_rate"`
@@ -68,6 +70,12 @@ func (h *AffiliateHandler) UpdateUserSettings(c *gin.Context) {
 	var req UpdateAffiliateUserRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.BadRequest(c, "Invalid request: "+err.Error())
+		return
+	}
+
+	// Validate duration before applying any fields to avoid partial changes on invalid input.
+	if req.AffRebateDurationDays != nil && (*req.AffRebateDurationDays < 0 || *req.AffRebateDurationDays > 3650) {
+		response.BadRequest(c, "rebate duration must be between 0 and 3650 days")
 		return
 	}
 
@@ -90,6 +98,17 @@ func (h *AffiliateHandler) UpdateUserSettings(c *gin.Context) {
 		}
 	}
 
+	if req.ClearRebateDuration || req.AffRebateDurationDays != nil {
+		days := req.AffRebateDurationDays
+		if req.ClearRebateDuration {
+			days = nil
+		}
+		if err := h.affiliateService.AdminSetUserRebateDurationDays(c.Request.Context(), userID, days); err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+	}
+
 	response.Success(c, gin.H{"user_id": userID})
 }
 
@@ -107,6 +126,10 @@ func (h *AffiliateHandler) ClearUserSettings(c *gin.Context) {
 		return
 	}
 	if err := h.affiliateService.AdminSetUserRebateRate(c.Request.Context(), userID, nil); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	if err := h.affiliateService.AdminSetUserRebateDurationDays(c.Request.Context(), userID, nil); err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}

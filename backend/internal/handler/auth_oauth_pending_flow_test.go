@@ -2566,6 +2566,7 @@ CREATE TABLE IF NOT EXISTS user_affiliates (
 	aff_code TEXT NOT NULL UNIQUE,
 	aff_code_custom BOOLEAN NOT NULL DEFAULT false,
 	aff_rebate_rate_percent REAL NULL,
+	aff_rebate_duration_days INTEGER NULL,
 	inviter_id INTEGER NULL,
 	aff_count INTEGER NOT NULL DEFAULT 0,
 	aff_quota REAL NOT NULL DEFAULT 0,

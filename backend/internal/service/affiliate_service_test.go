@@ -245,3 +245,13 @@ func TestAdminWithdrawQuota_PropagatesRepositoryErrors(t *testing.T) {
 		require.ErrorIs(t, err, want)
 	}
 }
+
+func TestResolveRebateDurationDays(t *testing.T) {
+	t.Parallel()
+	svc := &AffiliateService{}
+	require.Equal(t, 0, svc.resolveRebateDurationDays(context.Background(), &AffiliateSummary{}))
+	override := 30
+	require.Equal(t, 30, svc.resolveRebateDurationDays(context.Background(), &AffiliateSummary{AffRebateDurationDays: &override}))
+	unlimited := 0
+	require.Equal(t, 0, svc.resolveRebateDurationDays(context.Background(), &AffiliateSummary{AffRebateDurationDays: &unlimited}))
+}
