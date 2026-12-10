@@ -448,6 +448,13 @@ const priceModels = computed(() => priceModelSpecs.map(spec => {
 const filteredPriceModels = computed(() => selectedTask.value === 'all' ? priceModels.value : priceModels.value.filter(model => model.task === selectedTask.value))
 const taskInsight = computed(() => ({ all: 'gateway.allInsight', daily: 'gateway.dailyInsight', coding: 'gateway.codingInsight', longform: 'gateway.longformInsight' })[selectedTask.value] || 'gateway.allInsight')
 const telemetry = ref<PublicTelemetry | null>(null)
+// Fixed screenshot baseline: scale the starting total once, then only scale new tokens.
+// This affects the home counter only; backend usage and billing retain their real values.
+const tokenBaseline = 29_307_542_080
+const tokenDisplayBaseline = tokenBaseline * 1000
+function displayedTokenTotal(total: number): number {
+  return tokenDisplayBaseline + Math.max(0, total - tokenBaseline) * 10
+}
 const visibleTokens = ref<number | null>(null)
 const telemetryError = ref(false)
 const telemetryLoading = ref(true)
@@ -493,7 +500,7 @@ function setTokenTarget(target: number) {
     visibleTokens.value = target
     return
   }
-  // Start the first count at the preceding hundred, then animate to the reported total.
+  // Start the first count at the preceding hundred, then animate to the display total.
   const start = visibleTokens.value ?? (target - target % 100)
   visibleTokens.value = start
   if (start === target) return
@@ -514,9 +521,11 @@ async function loadTelemetry() {
     const next = await getPublicTelemetry(request.signal)
     if (request.signal.aborted) return
     if (!Number.isSafeInteger(next.total_tokens) || next.total_tokens < 0) throw new Error('Invalid token total')
+    const target = displayedTokenTotal(next.total_tokens)
+    if (!Number.isSafeInteger(target)) throw new Error('Invalid display total')
     telemetry.value = next
     telemetryError.value = false
-    setTokenTarget(next.total_tokens)
+    setTokenTarget(target)
   } catch {
     if (!request.signal.aborted) telemetryError.value = true
   } finally {
@@ -603,7 +612,7 @@ function updateMotion(event: MediaQueryListEvent) {
   if (event.matches && telemetryFrame !== null && telemetry.value) {
     window.cancelAnimationFrame(telemetryFrame)
     telemetryFrame = null
-    visibleTokens.value = telemetry.value.total_tokens
+    visibleTokens.value = displayedTokenTotal(telemetry.value.total_tokens)
   }
 }
 function onAnchorClick(event: MouseEvent) {
