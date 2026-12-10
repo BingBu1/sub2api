@@ -9,6 +9,7 @@ import zhCommon from "@/i18n/locales/zh/common";
 import zhSettings from "@/i18n/locales/zh/admin/settings";
 import SettingsView from "../SettingsView.vue";
 import { apiClient } from "@/api/client";
+import { affiliatesAPI } from "@/api/admin/affiliates";
 
 enableAutoUnmount(afterEach);
 
@@ -1761,6 +1762,32 @@ describe("admin SettingsView payment visible method controls", () => {
     expect(payload).not.toHaveProperty("payment_visible_method_wxpay_source");
     expect(payload).not.toHaveProperty("payment_visible_method_alipay_enabled");
     expect(payload).not.toHaveProperty("payment_visible_method_wxpay_enabled");
+  });
+
+  it.each([
+    { value: "60", expected: { aff_rebate_duration_days: 60 } },
+    { value: "0", expected: { aff_rebate_duration_days: 0 } },
+    { value: "", expected: { clear_rebate_duration: true } },
+  ])("saves exclusive affiliate duration $value", async ({ value, expected }) => {
+    getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, affiliate_enabled: true });
+    const list = vi.spyOn(affiliatesAPI, "listUsers").mockResolvedValue({ items: [{ user_id: 42, email: "duration@example.com", username: "Duration", aff_code: "ABCDEF", aff_code_custom: false, aff_rebate_duration_days: 30, aff_count: 0 }], total: 1, page: 1, page_size: 20, pages: 1 });
+    const save = vi.spyOn(affiliatesAPI, "updateUserSettings").mockResolvedValue({ user_id: 42 });
+    try {
+      const wrapper = mountView();
+      await flushPromises();
+      await wrapper.findAll("button").find(node => node.text().includes("admin.settings.tabs.features"))!.trigger("click");
+      await flushPromises();
+      const row = wrapper.findAll("tr").find(node => node.text().includes("duration@example.com"))!;
+      expect(row).toBeDefined();
+      await row.find("button").trigger("click");
+      await wrapper.get("#affiliate-duration-days").setValue(value);
+      const dialog = wrapper.get("#affiliate-duration-days").element.closest('.fixed.inset-0');
+      const saveButton = wrapper.findAll("button").find(node => node.text().trim() === "common.save" && (!dialog || dialog.contains(node.element)) && !node.attributes("disabled"));
+      expect(saveButton).toBeDefined();
+      await saveButton!.trigger("click");
+      await flushPromises();
+      expect(save).toHaveBeenCalledWith(42, expected);
+    } finally { list.mockRestore(); save.mockRestore(); }
   });
 
   it("submits the admin recharge affiliate rebate setting", async () => {

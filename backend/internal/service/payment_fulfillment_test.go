@@ -1291,5 +1291,9 @@ func TestExecuteSubscriptionFulfillmentDoesNotDuplicateWorkAfterLegacySuccessAud
 	require.Zero(t, subRepo.createCalls)
 }
 
+func (s *paymentFulfillmentAffiliateRepoStub) SetUserRebateDurationDays(_ context.Context, _ int64, _ *int) error {
+	return nil
+}
+
 var _ AffiliateRepository = (*paymentFulfillmentAffiliateRepoStub)(nil)
 var _ SettingRepository = (*paymentFulfillmentSettingRepoStub)(nil)

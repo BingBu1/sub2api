@@ -63,17 +63,18 @@ func isValidAffiliateCodeFormat(code string) bool {
 }
 
 type AffiliateSummary struct {
-	UserID               int64     `json:"user_id"`
-	AffCode              string    `json:"aff_code"`
-	AffCodeCustom        bool      `json:"aff_code_custom"`
-	AffRebateRatePercent *float64  `json:"aff_rebate_rate_percent,omitempty"`
-	InviterID            *int64    `json:"inviter_id,omitempty"`
-	AffCount             int       `json:"aff_count"`
-	AffQuota             float64   `json:"aff_quota"`
-	AffFrozenQuota       float64   `json:"aff_frozen_quota"`
-	AffHistoryQuota      float64   `json:"aff_history_quota"`
-	CreatedAt            time.Time `json:"created_at"`
-	UpdatedAt            time.Time `json:"updated_at"`
+	UserID                int64     `json:"user_id"`
+	AffCode               string    `json:"aff_code"`
+	AffCodeCustom         bool      `json:"aff_code_custom"`
+	AffRebateRatePercent  *float64  `json:"aff_rebate_rate_percent,omitempty"`
+	AffRebateDurationDays *int      `json:"aff_rebate_duration_days,omitempty"`
+	InviterID             *int64    `json:"inviter_id,omitempty"`
+	AffCount              int       `json:"aff_count"`
+	AffQuota              float64   `json:"aff_quota"`
+	AffFrozenQuota        float64   `json:"aff_frozen_quota"`
+	AffHistoryQuota       float64   `json:"aff_history_quota"`
+	CreatedAt             time.Time `json:"created_at"`
+	UpdatedAt             time.Time `json:"updated_at"`
 }
 
 type AffiliateInvitee struct {
@@ -114,6 +115,7 @@ type AffiliateRepository interface {
 	UpdateUserAffCode(ctx context.Context, userID int64, newCode string) error
 	ResetUserAffCode(ctx context.Context, userID int64) (string, error)
 	SetUserRebateRate(ctx context.Context, userID int64, ratePercent *float64) error
+	SetUserRebateDurationDays(ctx context.Context, userID int64, durationDays *int) error
 	BatchSetUserRebateRate(ctx context.Context, userIDs []int64, ratePercent *float64) error
 	ListUsersWithCustomSettings(ctx context.Context, filter AffiliateAdminFilter) ([]AffiliateAdminEntry, int64, error)
 	ListAffiliateInviteRecords(ctx context.Context, filter AffiliateRecordFilter) ([]AffiliateInviteRecord, int64, error)
@@ -131,13 +133,14 @@ type AffiliateAdminFilter struct {
 
 // AffiliateAdminEntry 专属用户列表条目
 type AffiliateAdminEntry struct {
-	UserID               int64    `json:"user_id"`
-	Email                string   `json:"email"`
-	Username             string   `json:"username"`
-	AffCode              string   `json:"aff_code"`
-	AffCodeCustom        bool     `json:"aff_code_custom"`
-	AffRebateRatePercent *float64 `json:"aff_rebate_rate_percent,omitempty"`
-	AffCount             int      `json:"aff_count"`
+	UserID                int64    `json:"user_id"`
+	Email                 string   `json:"email"`
+	Username              string   `json:"username"`
+	AffCode               string   `json:"aff_code"`
+	AffCodeCustom         bool     `json:"aff_code_custom"`
+	AffRebateRatePercent  *float64 `json:"aff_rebate_rate_percent,omitempty"`
+	AffRebateDurationDays *int     `json:"aff_rebate_duration_days,omitempty"`
+	AffCount              int      `json:"aff_count"`
 }
 
 type AffiliateRecordFilter struct {
@@ -364,12 +367,10 @@ func (s *AffiliateService) AccrueInviteRebateForOrder(ctx context.Context, invit
 	if err != nil {
 		return 0, err
 	}
-	// 有效期检查：超过返利有效期后不再产生返利
-	if s.settingService != nil {
-		if durationDays := s.settingService.GetAffiliateRebateDurationDays(ctx); durationDays > 0 {
-			if time.Now().After(inviteeSummary.CreatedAt.AddDate(0, 0, durationDays)) {
-				return 0, nil
-			}
+	// 专属有效期优先覆盖全局，0 表示永久；到期不再产生返利。
+	if durationDays := s.resolveRebateDurationDays(ctx, inviterSummary); durationDays > 0 {
+		if !time.Now().Before(inviteeSummary.CreatedAt.AddDate(0, 0, durationDays)) {
+			return 0, nil
 		}
 	}
 
@@ -682,4 +683,25 @@ func normalizeAffiliateRecordFilter(filter AffiliateRecordFilter) AffiliateRecor
 	filter.Search = strings.TrimSpace(filter.Search)
 	filter.SortBy = strings.TrimSpace(filter.SortBy)
 	return filter
+}
+
+// resolveRebateDurationDays preserves nil (global) versus zero (unlimited).
+func (s *AffiliateService) resolveRebateDurationDays(ctx context.Context, inviter *AffiliateSummary) int {
+	if inviter != nil && inviter.AffRebateDurationDays != nil {
+		return *inviter.AffRebateDurationDays
+	}
+	if s.settingService != nil {
+		return s.settingService.GetAffiliateRebateDurationDays(ctx)
+	}
+	return 0
+}
+
+func (s *AffiliateService) AdminSetUserRebateDurationDays(ctx context.Context, userID int64, days *int) error {
+	if s == nil || s.repo == nil {
+		return infraerrors.ServiceUnavailable("SERVICE_UNAVAILABLE", "affiliate service unavailable")
+	}
+	if days != nil && (*days < 0 || *days > 3650) {
+		return infraerrors.BadRequest("INVALID_DURATION", "rebate duration must be between 0 and 3650 days")
+	}
+	return s.repo.SetUserRebateDurationDays(ctx, userID, days)
 }

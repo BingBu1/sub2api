@@ -12,7 +12,7 @@ vi.mock('@/api/publicTelemetry', () => ({ getPublicTelemetry: vi.fn() }))
 vi.mock('@/api/modelPlaza', () => ({ getModelPlaza: vi.fn() }))
 
 const sampleTelemetry = {
-  total_tokens: 683_130_000,
+  total_tokens: 29_307_542_080,
   success_rate: 99.5,
   average_output_tps: 42.3,
   updated_at: '2026-11-02T00:00:00Z'
@@ -110,9 +110,9 @@ describe('GatewayLanding final handoff', () => {
     expect(wrapper.findAll('.network-core-platform')).toHaveLength(3)
     expect(wrapper.find('.network-core-label').text()).toContain('zipkiwi')
     expect(wrapper.find('.telemetry-metrics').exists()).toBe(true)
-    expect(wrapper.findAll('.telemetry-ranking li strong').map(row => row.text())).toEqual(['Claude Opus', 'ChatGPT 6.2 Sol', 'Gemini Carbon'])
-    expect(wrapper.findAll('.telemetry-ranking li span:last-child').map(row => row.text())).toEqual(['99.8%', '99.8%', '99.8%'])
-    expect(wrapper.get('[data-testid="telemetry-tokens"]').text()).toBe('683,130,000')
+    expect(wrapper.findAll('.telemetry-ranking li strong').map(row => row.text())).toEqual(['Claude Opus 5.5', 'ChatGPT 6.2 Sol', 'Gemini Carbon'])
+    expect(wrapper.findAll('.telemetry-ranking li span:last-child').map(row => row.text())).toEqual(['100%', '99.8%', '97.7%'])
+    expect(wrapper.get('[data-testid="telemetry-tokens"]').text()).toBe('29,307,542,080,000')
     expect(wrapper.find('.telemetry-success').text()).toContain('100%')
     expect(wrapper.find('.price-table tbody').findAll('tr')).toHaveLength(3)
     expect(wrapper.find('.feature-grid').findAll('.feature-item')).toHaveLength(4)
@@ -128,8 +128,8 @@ describe('GatewayLanding final handoff', () => {
     expect(wrapper.find('.home-float-actions').exists()).toBe(false)
   })
 
-  it('starts the first counter animation at the preceding hundred and finishes at the reported total', async () => {
-    vi.mocked(getPublicTelemetry).mockResolvedValue({ ...sampleTelemetry, total_tokens: 29_163_939_656 })
+  it('animates to the fixed baseline plus ten times subsequent tokens', async () => {
+    vi.mocked(getPublicTelemetry).mockResolvedValue({ ...sampleTelemetry, total_tokens: 29_307_542_081 })
     let finish: FrameRequestCallback | undefined
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => {
       finish = callback
@@ -138,10 +138,10 @@ describe('GatewayLanding final handoff', () => {
     const { wrapper } = render()
     await flushPromises()
     const counter = wrapper.get('[data-testid="telemetry-tokens"]')
-    expect(counter.text()).toBe('29,163,939,600')
+    expect(counter.text()).toBe('29,307,542,080,000')
     finish!(performance.now() + 2000)
     await flushPromises()
-    expect(counter.text()).toBe('29,163,939,656')
+    expect(counter.text()).toBe('29,307,542,080,010')
   })
 
   it('moves token totals only when a new backend value arrives', async () => {
@@ -157,16 +157,50 @@ describe('GatewayLanding final handoff', () => {
     })
     const { wrapper } = render()
     await flushPromises()
-    expect(wrapper.get('[data-testid="telemetry-tokens"]').text()).toBe('683,130,000')
-    vi.mocked(getPublicTelemetry).mockResolvedValue({ ...sampleTelemetry, total_tokens: 683_130_120 })
+    expect(wrapper.get('[data-testid="telemetry-tokens"]').text()).toBe('29,307,542,080,000')
+    vi.mocked(getPublicTelemetry).mockResolvedValue({ ...sampleTelemetry, total_tokens: 29_307_542_081 })
     poll?.()
     await flushPromises()
-    expect(wrapper.get('[data-testid="telemetry-tokens"]').text()).toBe('683,130,120')
+    expect(wrapper.get('[data-testid="telemetry-tokens"]').text()).toBe('29,307,542,080,010')
     poll?.()
     await flushPromises()
-    expect(wrapper.get('[data-testid="telemetry-tokens"]').text()).toBe('683,130,120')
+    expect(wrapper.get('[data-testid="telemetry-tokens"]').text()).toBe('29,307,542,080,010')
     wrapper.unmount()
     expect(clearInterval).toHaveBeenCalledWith(15_000)
+  })
+
+  it.each([
+    [29_307_542_079, '29,307,542,080,000'],
+    [29_307_542_080, '29,307,542,080,000'],
+    [29_307_542_200, '29,307,542,081,200'],
+  ])('keeps the fixed baseline after remount with reduced motion for %s tokens', async (total, expected) => {
+    vi.mocked(getPublicTelemetry).mockResolvedValue({ ...sampleTelemetry, total_tokens: total })
+    vi.mocked(window.matchMedia).mockReturnValue({
+      matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn()
+    } as unknown as MediaQueryList)
+    const first = render()
+    await flushPromises()
+    expect(first.wrapper.get('[data-testid="telemetry-tokens"]').text()).toBe(expected)
+    first.wrapper.unmount()
+    const second = render()
+    await flushPromises()
+    expect(second.wrapper.get('[data-testid="telemetry-tokens"]').text()).toBe(expected)
+  })
+
+  it('keeps the scaled target when reduced motion is enabled during the animation', async () => {
+    vi.mocked(getPublicTelemetry).mockResolvedValue({ ...sampleTelemetry, total_tokens: 29_307_542_081 })
+    let changeMotion: ((event: MediaQueryListEvent) => void) | undefined
+    vi.mocked(window.matchMedia).mockReturnValue({
+      matches: false,
+      addEventListener: vi.fn((_event, callback) => { changeMotion = callback }),
+      removeEventListener: vi.fn()
+    } as unknown as MediaQueryList)
+    vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1)
+    const { wrapper } = render()
+    await flushPromises()
+    changeMotion!({ matches: true } as MediaQueryListEvent)
+    await flushPromises()
+    expect(wrapper.get('[data-testid="telemetry-tokens"]').text()).toBe('29,307,542,080,010')
   })
 
   it('does not substitute demo metrics when telemetry fails', async () => {
