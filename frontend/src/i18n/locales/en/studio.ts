@@ -1,4 +1,8 @@
 export default {
+  usedReferences: 'References used',
+  reuseReferences: 'Use again',
+  missingReference: 'Attach the referenced image before generating.',
+
   removeFailed: 'Delete failed record',
   clearFailed: 'Clear failed records in this conversation',
   removeFailedHint: 'Delete the selected failed records from this browser?',
@@ -111,6 +115,7 @@ export default {
   ready: 'Ready',
   failed: 'Unsuccessful',
   preview: 'Preview video',
+  openOriginalImage: 'Open original image',
   download: 'Download',
   poll: 'Check progress',
   interrupted: 'The page closed during submission. Check usage before generating again.',

@@ -13,6 +13,45 @@ const turn: Turn = {
 }
 afterEach(() => vi.unstubAllGlobals())
 describe('studio gateway', () => {
+  it('sends both uploaded references directly as multipart files under the production CSP', async () => {
+    const fetch = vi.fn().mockResolvedValue(Response.json({ data: [{ url: 'https://assets.example/result.png' }] }))
+    vi.stubGlobal('fetch', fetch)
+    await generateImage('test-only', 'gpt-image-2', 'combine', ['data:image/png;base64,AAE=', 'data:image/jpeg;base64,AgME'], signal, { quality: 'medium' })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    const [path, request] = fetch.mock.calls[0]
+    expect(path).toBe('/v1/images/edits')
+    expect(request.body.get('quality')).toBe('medium')
+    expect(request.body.getAll('image[]').map((file: File) => [file.type, file.size])).toEqual([['image/png', 2], ['image/jpeg', 3]])
+  })
+  it('sends Gemini native image parts and reads the returned image alongside text', async () => {
+    const fetch = vi.fn().mockResolvedValue(Response.json({ candidates: [{ content: { parts: [
+      { text: 'Done' }, { inlineData: { mimeType: 'image/webp', data: 'AAE=' } }
+    ] } }] }))
+    vi.stubGlobal('fetch', fetch)
+    const result = await generateImage('test-only', 'gemini-3-pro-image', 'combine', ['data:image/png;base64,AAE=', 'data:image/jpeg;base64,AgME'], signal, { platform: 'gemini' })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    const [path, request] = fetch.mock.calls[0]
+    expect(path).toBe('/v1beta/models/gemini-3-pro-image:generateContent')
+    expect(JSON.parse(request.body).contents[0].parts).toEqual([
+      { inlineData: { mimeType: 'image/png', data: 'AAE=' } },
+      { inlineData: { mimeType: 'image/jpeg', data: 'AgME' } }, { text: 'combine' }
+    ])
+    expect(result).toEqual(['data:image/webp;base64,AAE='])
+  })
+  it('returns the signed Gemini image URL when media2 omits the MIME type', async () => {
+    const url = 'https://assets.example/output?signature=test'
+    const fetch = vi.fn().mockResolvedValue(Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [
+      { fileData: { fileUri: url } }, { fileData: { fileUri: 'https://assets.example/movie', mimeType: 'video/mp4' } },
+      { fileData: { fileUri: 'javascript:alert(1)' } }
+    ] } }] }))
+    vi.stubGlobal('fetch', fetch)
+    const imageConfig = { imageSize: '2K', aspectRatio: '1:1' }
+    expect(await generateImage('test-only', 'gemini-3.1-flash-image', 'pear', undefined, signal, { imageConfig, inlineDelivery: true })).toEqual([url])
+    expect(JSON.parse(fetch.mock.calls[0][1].body).generationConfig).toMatchObject({
+      imageConfig, responseFormat: { image: { delivery: 'inline' } }
+    })
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
   it('passes a prior hosted image via the existing edits contract', async () => {
     const fetch = vi
       .fn()
@@ -33,10 +72,12 @@ describe('studio gateway', () => {
       .mockResolvedValueOnce(Response.json({ status: 'completed', result: { data: [{ url: image }] } }))
     vi.stubGlobal('fetch', fetch)
     const references = ['data:image/png;base64,AAAA', 'https://assets.example/input.png']
-    expect(await submitSeedreamImage('test-only', 'seedream-5-0-flash', 'new color', references, signal)).toBe(task)
+    expect(await submitSeedreamImage('test-only', 'seedream-5-0-flash', 'new color', references, signal, {
+      resolution: '1K', ratio: '16:9', count: 2
+    })).toBe(task)
     expect(fetch.mock.calls[0][0]).toBe('/v1/images/generations/seedream-task')
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
-      model: 'seedream-5-0-flash', prompt: 'new color', n: 1, response_format: 'url', reference_image_urls: references
+      model: 'seedream-5-0-flash', prompt: 'new color', n: 2, resolution: '1K', ratio: '16:9', response_format: 'url', reference_image_urls: references
     })
     expect(await checkImage('test-only', task, signal)).toEqual({ status: 'pending' })
     expect(await checkImage('test-only', task, signal)).toEqual({ status: 'ready', images: [image] })

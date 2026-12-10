@@ -25,7 +25,13 @@ export async function gateway(path: string, key: string, signal: AbortSignal, bo
   }
   return response
 }
-export async function listModels(key: string, signal: AbortSignal): Promise<string[]> {
+export async function listModels(key: string, signal: AbortSignal, platform?: string): Promise<string[]> {
+  if (platform === 'gemini') {
+    const result = await (await gateway('/v1beta/models', key, signal)).json()
+    return (result.models || []).map((item: { name?: string }) => item.name)
+      .filter((name: unknown): name is string => typeof name === 'string')
+      .map((name: string) => name.replace(/^models\//, ''))
+  }
   const result = await (await gateway('/v1/models', key, signal)).json()
   return (result.data || [])
     .map((item: { id: string }) => item.id)
@@ -35,12 +41,67 @@ export interface ImageOptions {
   size?: string
   quality?: string
   count?: number
+  platform?: string
+  inlineDelivery?: boolean
+  imageConfig?: { imageSize?: string; aspectRatio?: string }
 }
 
 export const isSeedreamImage = (model: string) => /^(?:doubao-)?seedream-5-0-(?:pro|flash)$/i.test(model.trim())
 
 export const isSeedreamReference = (image: unknown): image is string =>
   safeImage(image) && !/^data:image\/gif;/i.test(image)
+
+function inlineImage(reference: string) {
+  const comma = reference.indexOf(',')
+  return { mimeType: reference.slice(5, reference.indexOf(';')).toLowerCase(), data: reference.slice(comma + 1) }
+}
+
+interface GeminiImagePart {
+  inlineData?: { mimeType?: string; data?: string }
+  fileData?: { mimeType?: string; fileUri?: string }
+  thought?: boolean
+}
+
+async function generateGeminiImage(key: string, model: string, prompt: string, references: string[], signal: AbortSignal, options: ImageOptions) {
+  const images = await Promise.all(references.map(async reference => {
+    if (safeRemote(reference)) {
+      // A prior hosted result can belong to a separate CDN. Only the gateway receives the API key.
+      const response = await fetch(reference, { signal, credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error' })
+      if (!response.ok) throw new Error(`Reference image: HTTP ${response.status}`)
+      reference = await uploadedImage(await response.blob())
+    }
+    return { inlineData: inlineImage(reference) }
+  }))
+  const response = await gateway(`/v1beta/models/${encodeURIComponent(model)}:generateContent`, key, signal, {
+    contents: [{ role: 'user', parts: [...images, { text: prompt }] }],
+    generationConfig: {
+      responseModalities: ['TEXT', 'IMAGE'],
+      ...(options.imageConfig ? { imageConfig: options.imageConfig } : {}),
+      ...(options.inlineDelivery ? { responseFormat: { image: { delivery: 'inline' } } } : {})
+    }
+  })
+  const payload = await response.json() as {
+    candidates?: { content?: { parts?: GeminiImagePart[] }; finishReason?: string }[]
+    promptFeedback?: { blockReason?: string }
+  }
+  const results = (payload.candidates || []).flatMap(candidate => (candidate.content?.parts || []).flatMap(part => {
+    if (part.thought) return []
+    const media = part.inlineData
+    if (media?.data) {
+      const mimeType = media.mimeType || (/^iVBORw0KGgo/.test(media.data) ? 'image/png' : /^\/9j\//.test(media.data) ? 'image/jpeg' : '')
+      const image = `data:${mimeType};base64,${media.data}`
+      if (safeImage(image)) return [image]
+    }
+    const file = part.fileData
+    // Media2 can omit the MIME type for a signed image URL.
+    return safeRemote(file?.fileUri) && (!file.mimeType || file.mimeType.startsWith('image/')) ? [file.fileUri] : []
+  }))
+  if (!results.length) {
+    const reason = payload.promptFeedback?.blockReason || payload.candidates?.[0]?.finishReason
+    throw new Error(`Gemini returned no image${reason ? ` (${reason})` : ''}`)
+  }
+  return results
+}
 
 export async function generateImage(
   key: string,
@@ -52,6 +113,9 @@ export async function generateImage(
 ) {
   const references = typeof previous === 'string' ? [previous] : previous || []
   if (!references.every(safeImage)) throw new Error('Invalid image URL')
+  if (options.platform === 'gemini' || (!options.platform && /^gemini-/i.test(model))) {
+    return generateGeminiImage(key, model, prompt, references, signal, options)
+  }
   const parameters = {
     model,
     prompt,
@@ -70,7 +134,9 @@ export async function generateImage(
     const form = new FormData()
     for (const [field, value] of Object.entries(parameters)) form.set(field, String(value))
     for (const [index, reference] of references.entries()) {
-      const blob = await (await fetch(reference, { signal })).blob()
+      const { mimeType, data } = inlineImage(reference)
+      const bytes = Uint8Array.from(atob(data), char => char.charCodeAt(0))
+      const blob = new Blob([bytes], { type: mimeType })
       form.append(references.length === 1 ? 'image' : 'image[]', blob, `image-${index}.${blob.type.split('/')[1]}`)
     }
     response = await gateway('/v1/images/edits', key, signal, form)
@@ -79,12 +145,14 @@ export async function generateImage(
 }
 
 export async function submitSeedreamImage(
-  key: string, model: string, prompt: string, previous: string | string[] | undefined, signal: AbortSignal
+  key: string, model: string, prompt: string, previous: string | string[] | undefined, signal: AbortSignal,
+  options: { resolution?: '1K' | '2K'; ratio?: string; count?: number } = {}
 ) {
   const references = typeof previous === 'string' ? [previous] : previous || []
   if (!references.every(isSeedreamReference)) throw new Error('Seedream supports PNG, JPEG or WebP references')
   const response = await gateway('/v1/images/generations/seedream-task', key, signal, {
-    model, prompt, n: 1, response_format: 'url',
+    model, prompt, n: options.count ?? 1, response_format: 'url',
+    resolution: options.resolution, ratio: options.ratio,
     ...(references.length ? { reference_image_urls: references } : {})
   })
   const { id } = await response.json()
@@ -194,7 +262,7 @@ export async function loadVideo(key: string, turn: Turn, signal: AbortSignal) {
     extension: blob.type.includes('webm') ? 'webm' : blob.type.includes('quicktime') ? 'mov' : 'mp4'
   }
 }
-export async function uploadedImage(file: File) {
+export async function uploadedImage(file: Blob) {
   if (file.size > 12 * 1024 * 1024 || !/^image\/(png|jpeg|webp|gif)$/.test(file.type))
     throw new Error('imageFile')
   return asDataURL(file)

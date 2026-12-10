@@ -64,13 +64,15 @@
       </div>
       <p class="text-xs text-gray-500">{{ turn.model }} · {{ t(`studio.${turn.status}`) }}</p>
       <p v-if="turn.error" class="break-words text-sm text-red-600">{{ turn.error }}</p>
-      <img
-        v-for="(image, index) in turn.images || (turn.image ? [turn.image] : [])" :key="index"
-        :src="image"
-        :alt="t('studio.imageResult')"
-        class="max-h-96 max-w-full rounded-lg object-contain"
-        referrerpolicy="no-referrer"
-      />
+      <div v-if="turn.references?.length" class="flex items-center gap-2 text-xs">
+        <span>{{ t('studio.usedReferences') }}</span>
+        <img v-for="(src, index) in turn.references" :key="index" :src="src" :alt="`${t('studio.referenceImage')} ${index + 1}`" class="h-9 w-9 rounded object-cover" referrerpolicy="no-referrer" />
+        <button type="button" class="btn btn-secondary btn-sm" :disabled="busy || attaching" @click="references = [...turn.references]">{{ t('studio.reuseReferences') }}</button>
+      </div>
+      <div v-for="(image, index) in turn.images || (turn.image ? [turn.image] : [])" :key="index">
+        <img :src="image" :alt="t('studio.imageResult')" class="max-h-96 max-w-full rounded-lg object-contain" referrerpolicy="no-referrer" />
+        <a :href="image" :download="safeRemote(image) ? undefined : `image-${index + 1}`" target="_blank" rel="noopener noreferrer" class="text-xs underline">{{ t(safeRemote(image) ? 'studio.openOriginalImage' : 'studio.download') }}</a>
+      </div>
       <button
         v-if="turn.status === 'pending'"
         class="btn btn-secondary btn-sm"
@@ -172,6 +174,7 @@
             <template v-if="showReferences">
               <div v-for="(image, index) in references" :key="index" class="relative">
                 <img :src="image" :alt="t('studio.referenceImage')" class="h-10 w-10 rounded object-cover" />
+                <button v-if="seedreamImage" type="button" class="text-xs text-primary-600" :disabled="busy" @click="mentionReference(index)">@{{ t('studio.referenceImage') }}{{ index + 1 }}</button>
                 <button type="button" class="absolute -right-1 -top-1 rounded-full bg-gray-900 px-1 text-white" :aria-label="t('studio.clearRef')" :disabled="busy || attaching" @click="references.splice(index, 1)">×</button>
               </div>
             </template>
@@ -191,11 +194,45 @@
             <input v-model="withContext" type="checkbox" :disabled="busy" /> {{ t('studio.continueVideo') }}
           </label>
           <textarea v-model="prompt" required maxlength="12000" rows="3" class="input w-full" :aria-label="t('studio.prompt')" :placeholder="t(mode === 'image' ? 'studio.emptyImage' : 'studio.emptyVideo')" :disabled="busy || loading" @keydown="promptKeydown" />
+          <div v-if="seedreamImage && /[@＠]$/.test(prompt) && references.length" class="flex gap-2" :aria-label="t('studio.referenceImage')">
+            <button v-for="(src, index) in references" :key="index" class="btn btn-secondary btn-sm" type="button" @click="mentionReference(index)">
+              <img :src="src" alt="" class="h-6 w-6 rounded object-cover" />{{ t('studio.referenceImage') }}{{ index + 1 }}
+            </button>
+          </div>
           <p v-if="error || invalidSeedreamReference" role="alert" class="break-words text-sm text-red-600 dark:text-red-400">
             {{ error || t('studio.seedreamReferenceFormat') }}
           </p>
           <div class="flex flex-wrap items-end gap-2 border-t border-gray-200 pt-2 dark:border-dark-700">
-            <template v-if="mode === 'image' && imageControls">
+            <template v-if="mode === 'image' && geminiImage">
+              <label class="min-w-28 flex-1 text-xs">{{ t('studio.resolution') }}
+                <select v-model="geminiSize" class="input mt-1 w-full" :disabled="busy">
+                  <option value="">{{ t('studio.automatic') }}</option><option v-for="size in ['1K', '2K', '4K']" :key="size">{{ size }}</option>
+                </select>
+              </label>
+              <label class="text-xs">{{ t('studio.aspectRatio') }}
+                <select v-model="geminiRatio" class="input mt-1 w-full" :disabled="busy">
+                  <option value="">{{ t('studio.automatic') }}</option><option v-for="value in ['1:1', '16:9', '9:16', '4:3', '3:4']" :key="value">{{ value }}</option>
+                </select>
+              </label>
+            </template>
+            <template v-else-if="seedreamImage">
+              <label class="min-w-28 flex-1 text-xs">{{ t('studio.aspectRatio') }}
+                <select v-model="seedreamRatio" class="input mt-1 w-full" :disabled="busy">
+                  <option v-for="value in ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9']" :key="value">{{ value }}</option>
+                </select>
+              </label>
+              <label class="text-xs">{{ t('studio.resolution') }}
+                <select v-model="seedreamResolution" class="input mt-1 w-full" :disabled="busy">
+                  <option>1K</option><option>2K</option>
+                </select>
+              </label>
+              <label class="text-xs">{{ t('studio.imageCount') }}
+                <select v-model.number="seedreamCount" class="input mt-1 w-full" :disabled="busy">
+                  <option v-for="n in 4" :key="n" :value="n">{{ n }}</option>
+                </select>
+              </label>
+            </template>
+            <template v-else-if="mode === 'image' && imageControls">
               <label class="min-w-28 flex-1 text-xs">{{ t('studio.imageSize') }}
                 <select v-model="imageSize" class="input mt-1 w-full" :disabled="busy">
                   <option value="">{{ t('studio.automatic') }}</option>
@@ -282,6 +319,12 @@ const modelRefresh = ref(0)
 const error = ref('')
 const ideas = computed(() => props.mode === 'image' ? ['productPhoto', 'illustration', 'landscape'] : ['productShot', 'cinematic'])
 const imageSize = ref('')
+const geminiImage = computed(() => /image|banana/i.test(model.value) && (key.value?.group?.platform === 'gemini' || /^gemini-/i.test(model.value)))
+const seedreamResolution = ref<'1K' | '2K'>('2K')
+const seedreamRatio = ref('1:1')
+const seedreamCount = ref(1)
+const geminiSize = ref('')
+const geminiRatio = ref('')
 const imageQuality = ref('')
 const imageCount = ref(1)
 const gptImage = computed(() => /gpt-image/i.test(model.value))
@@ -334,6 +377,9 @@ function toggleModel() {
   manualModel.value = !manualModel.value
   if (!manualModel.value && !models.value.includes(model.value)) model.value = models.value[0] || ''
 }
+function mentionReference(index: number) {
+  prompt.value = prompt.value.replace(/[@＠]$/, '') + `@${t('studio.referenceImage')}${index + 1} `
+}
 function promptKeydown(event: KeyboardEvent) {
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return
   event.preventDefault()
@@ -372,7 +418,9 @@ function newThread() {
 }
 watch(thread, () => {
   prompt.value = ''
-  references.value = []
+  references.value = props.mode === 'image'
+    ? [...(turns.value.filter(turn => turn.thread === thread.value).at(-1)?.references || [])]
+    : []
   videoURL.value = ''
   referenceSeconds.value = ''
   withContext.value = true
@@ -389,7 +437,7 @@ watch([key, modelRefresh], async ([selected], [previous], cleanup) => {
   manualModel.value = false
   if (!selected) return
   try {
-    const ids = await listModels(selected.key, request.signal)
+    const ids = await listModels(selected.key, request.signal, selected.group?.platform)
     if (request.signal.aborted) return
     const pattern =
       props.mode === 'video' ? /video|seedance|hailuo|veo/i : /image|imagine|banana|imagen|seedream|绘图|生图/i
@@ -503,6 +551,15 @@ async function send() {
   const previous = references.value.length
     ? [...references.value]
     : (withContext.value ? reusableImage.value : undefined)
+  let requestPrompt = text
+  if (seedreamImage.value) {
+    const inputs = typeof previous === 'string' ? [previous] : previous || []
+    const mentions = /[@＠](?:参考图|reference(?: image)?)([0-9]*)/gi
+    if ([...text.matchAll(mentions)].some(match => !inputs.length || (match[1] && (+match[1] < 1 || +match[1] > inputs.length)))) {
+      error.value = t('studio.missingReference'); busy.value = false; return
+    }
+    requestPrompt = text.replace(mentions, (_, number) => number ? `图${number}` : (inputs.length === 1 ? '图1' : '参考图片'))
+  }
   const videoOptions = {
     duration: duration.value, resolution: resolution.value, ratio: ratio.value,
     firstFrame: videoMode.value === 'firstFrame' ? references.value[0] : undefined,
@@ -524,6 +581,7 @@ async function send() {
     keyId: selected.id,
     model: modelId,
     prompt: text,
+    ...(seedreamImage.value && previous ? { references: typeof previous === 'string' ? [previous] : [...previous] } : {}),
     status: 'sending'
   })
   const turn = turns.value[turns.value.length - 1]
@@ -534,12 +592,20 @@ async function send() {
   }
   try {
     if (props.mode === 'image' && isSeedreamImage(modelId)) {
-      turn.imageTask = await submitSeedreamImage(selected.key, modelId, text, previous, lifetime.signal)
+      turn.imageTask = await submitSeedreamImage(selected.key, modelId, requestPrompt, previous, lifetime.signal, {
+        resolution: seedreamResolution.value, ratio: seedreamRatio.value, count: seedreamCount.value
+      })
       turn.status = 'pending'
     } else if (props.mode === 'image') {
-      turn.images = await generateImage(selected.key, modelId, text, previous, lifetime.signal, imageControls.value ? {
-        size: imageSize.value, quality: gptImage.value ? imageQuality.value : undefined, count: imageCount.value
-      } : undefined)
+      turn.images = await generateImage(selected.key, modelId, text, previous, lifetime.signal, {
+        platform: selected.group?.platform,
+        // Media2 supports returning image bytes so saved Nano Banana turns survive URL expiry.
+        inlineDelivery: geminiImage.value && selected.group_id === 20,
+        ...(geminiImage.value && (geminiSize.value || geminiRatio.value) ? {
+          imageConfig: { imageSize: geminiSize.value || undefined, aspectRatio: geminiRatio.value || undefined }
+        } : {}),
+        ...(imageControls.value ? { size: imageSize.value, quality: gptImage.value ? imageQuality.value : undefined, count: imageCount.value } : {})
+      })
       turn.status = 'ready'
     } else {
       turn.task = await submitVideo(
@@ -552,7 +618,7 @@ async function send() {
       turn.status = 'pending'
     }
     prompt.value = ''
-    references.value = []
+    if (!isSeedreamImage(modelId)) references.value = []
     videoURL.value = ''
     referenceSeconds.value = ''
   } catch (e) {
