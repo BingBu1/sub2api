@@ -74,11 +74,11 @@
             <div class="telemetry-overview">
               <div class="telemetry-metrics">
                 <div class="telemetry-metric telemetry-volume"><span>{{ t('gateway.tokenVolume') }}</span><strong data-testid="telemetry-tokens">{{ formattedTokens }}</strong><small>{{ t('gateway.allTimeTotal') }}</small></div>
-                <div class="telemetry-metric telemetry-success"><span>{{ t('gateway.successRate') }}</span><strong>{{ formattedSuccessRate }}<small v-if="formattedSuccessRate !== '—'">%</small></strong><small>{{ t('gateway.last24Hours') }}</small></div>
+                <div class="telemetry-metric telemetry-success"><span>{{ t('gateway.successRate') }}</span><strong>100<small>%</small></strong><small>{{ t('gateway.illustrativeSuccessRate') }}</small></div>
               </div>
               <div class="telemetry-secondary"><span>{{ t('gateway.modelFamilies') }} · {{ t('gateway.expanding') }}</span><strong>{{ formattedOutputTPS }} <small><template v-if="formattedOutputTPS !== '—'">t/s · </template>{{ t('gateway.averageSpeed') }}</small></strong></div>
             </div>
-            <div class="telemetry-ranking"><div class="telemetry-ranking-heading"><strong>{{ t('gateway.popularModels') }}</strong><span>{{ t('gateway.illustrativeSuccessRate') }}</span></div><ol><li v-for="(model, index) in popularModels" :key="model.name"><span>0{{ index + 1 }}</span><strong>{{ model.name }}</strong><span>{{ model.rate }}%</span></li></ol><p>{{ t('gateway.popularModelsDemoNote') }}</p></div>
+            <div class="telemetry-ranking"><div class="telemetry-ranking-heading"><strong>{{ t('gateway.popularModels') }}</strong><span>{{ t('gateway.illustrativeSuccessRate') }}</span></div><ol><li v-for="(model, index) in popularModels" :key="model"><span>0{{ index + 1 }}</span><strong>{{ model }}</strong><span>99.8%</span></li></ol><p>{{ t('gateway.popularModelsDemoNote') }}</p></div>
           </div>
         </div>
       </section>
@@ -451,17 +451,12 @@ const telemetry = ref<PublicTelemetry | null>(null)
 const visibleTokens = ref<number | null>(null)
 const telemetryError = ref(false)
 const telemetryLoading = ref(true)
-const popularModels = [
-  { name: 'GPT-5.6 Luna', rate: '100.00' },
-  { name: 'Claude Sonnet 4.6', rate: '99.00' },
-  { name: 'GPT-5.6 Sol', rate: '99.00' }
-]
+const popularModels = ['Claude Opus', 'ChatGPT 6.2 Sol', 'Gemini Carbon']
 const telemetryStatus = computed(() => telemetryError.value
   ? t('gateway.statisticsUnavailable')
   : telemetryLoading.value ? t('gateway.statisticsLoading') : t('gateway.liveStatistics'))
 const numberLocale = computed(() => locale.value.startsWith('zh') ? 'zh-CN' : 'en-US')
 const formattedTokens = computed(() => visibleTokens.value === null ? '—' : new Intl.NumberFormat(numberLocale.value).format(visibleTokens.value))
-const formattedSuccessRate = computed(() => telemetry.value?.success_rate == null ? '—' : telemetry.value.success_rate.toFixed(2))
 const formattedOutputTPS = computed(() => telemetry.value?.average_output_tps == null ? '—' : telemetry.value.average_output_tps.toFixed(1))
 let pricingTimer: ReturnType<typeof setInterval> | null = null
 let pricingRequest: AbortController | null = null
@@ -489,17 +484,20 @@ let telemetryFrame: number | null = null
 let telemetryRequest: AbortController | null = null
 function setTokenTarget(target: number) {
   if (telemetryFrame !== null) window.cancelAnimationFrame(telemetryFrame)
-  if (visibleTokens.value === null || reducedMotion.value) {
+  telemetryFrame = null
+  if (reducedMotion.value) {
     visibleTokens.value = target
     return
   }
-  const start = visibleTokens.value
+  // Start the first count at the preceding hundred, then animate to the reported total.
+  const start = visibleTokens.value ?? (target - target % 100)
+  visibleTokens.value = start
   if (start === target) return
   const startedAt = performance.now()
   function step(now: number) {
     const progress = Math.min(1, (now - startedAt) / 1200)
     const eased = 1 - (1 - progress) ** 4
-    visibleTokens.value = Math.round(start! + (target - start!) * eased)
+    visibleTokens.value = Math.round(start + (target - start) * eased)
     telemetryFrame = progress < 1 ? window.requestAnimationFrame(step) : null
   }
   telemetryFrame = window.requestAnimationFrame(step)

@@ -11,7 +11,8 @@
           :key="`platform-${p}`"
           type="button"
           class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40 disabled:grayscale"
-          :class="chipClass(platform === p)"
+          :class="[chipClass(platform === p), { 'plaza-brand-chip': p !== 'all' }]"
+          :style="p === 'all' ? undefined : { '--chip-accent': platformAccentColor(p) }"
           :aria-pressed="platform === p"
           :disabled="p !== 'all' && !platformEnabled(p)"
           @click="$emit('update:platform', p)"
@@ -42,7 +43,8 @@
           :key="`group-${g.id}`"
           type="button"
           class="rounded-lg px-3 py-1.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40 disabled:grayscale"
-          :class="chipClass(groupId === g.id)"
+          :class="[chipClass(groupId === g.id), 'plaza-brand-chip']"
+          :style="{ '--chip-accent': groupAccent(g) }"
           :aria-pressed="groupId === g.id"
           :disabled="!groupEnabled(g)"
           @click="$emit('update:groupId', g.id)"
@@ -119,6 +121,7 @@
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
+import { platformAccentColor } from '@/utils/platformColors'
 import type { GroupPlatform } from '@/types'
 
 const props = defineProps<{
@@ -171,6 +174,13 @@ function rateEnabled(r: number): boolean {
       (props.platform === 'all' || g.platform === props.platform) &&
       (props.groupId === 'all' || g.id === props.groupId)
   )
+}
+
+// Some groups use a compatible API platform for models from a different maker.
+function groupAccent(group: { name: string; platform: string }): string {
+  if (/seedance|seedream|火山方舟/i.test(group.name)) return '#008eb9'
+  if (/三合一|多厂商|多平台|混合分组/.test(group.name)) return platformAccentColor('composite')
+  return platformAccentColor(group.platform)
 }
 
 function chipClass(active: boolean): string {

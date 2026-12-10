@@ -110,9 +110,10 @@ describe('GatewayLanding final handoff', () => {
     expect(wrapper.findAll('.network-core-platform')).toHaveLength(3)
     expect(wrapper.find('.network-core-label').text()).toContain('zipkiwi')
     expect(wrapper.find('.telemetry-metrics').exists()).toBe(true)
-    expect(wrapper.find('.telemetry-ranking').text()).toContain('Claude Sonnet 4.6')
+    expect(wrapper.findAll('.telemetry-ranking li strong').map(row => row.text())).toEqual(['Claude Opus', 'ChatGPT 6.2 Sol', 'Gemini Carbon'])
+    expect(wrapper.findAll('.telemetry-ranking li span:last-child').map(row => row.text())).toEqual(['99.8%', '99.8%', '99.8%'])
     expect(wrapper.get('[data-testid="telemetry-tokens"]').text()).toBe('683,130,000')
-    expect(wrapper.find('.telemetry-success').text()).toContain('99.50%')
+    expect(wrapper.find('.telemetry-success').text()).toContain('100%')
     expect(wrapper.find('.price-table tbody').findAll('tr')).toHaveLength(3)
     expect(wrapper.find('.feature-grid').findAll('.feature-item')).toHaveLength(4)
     expect(wrapper.findAll('.product-visual')).toHaveLength(4)
@@ -125,6 +126,22 @@ describe('GatewayLanding final handoff', () => {
     expect(wrapper.find('.enterprise-blueprint').exists()).toBe(true)
     expect(wrapper.find('.faq-list').exists()).toBe(true)
     expect(wrapper.find('.home-float-actions').exists()).toBe(false)
+  })
+
+  it('starts the first counter animation at the preceding hundred and finishes at the reported total', async () => {
+    vi.mocked(getPublicTelemetry).mockResolvedValue({ ...sampleTelemetry, total_tokens: 29_163_939_656 })
+    let finish: FrameRequestCallback | undefined
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => {
+      finish = callback
+      return 1
+    })
+    const { wrapper } = render()
+    await flushPromises()
+    const counter = wrapper.get('[data-testid="telemetry-tokens"]')
+    expect(counter.text()).toBe('29,163,939,600')
+    finish!(performance.now() + 2000)
+    await flushPromises()
+    expect(counter.text()).toBe('29,163,939,656')
   })
 
   it('moves token totals only when a new backend value arrives', async () => {
@@ -159,7 +176,7 @@ describe('GatewayLanding final handoff', () => {
     expect(wrapper.get('[data-testid="telemetry-tokens"]').text()).toBe('—')
     expect(wrapper.find('.telemetry-demo').text()).toContain('统计暂不可用')
     expect(wrapper.find('.telemetry-ranking ol').findAll('li')).toHaveLength(3)
-    expect(wrapper.find('.telemetry-ranking p').text()).toContain('展示示意')
+    expect(wrapper.find('.telemetry-ranking p').text()).toContain('示例值')
   })
 
   it('filters live Model Plaza prices and updates after the next poll', async () => {
