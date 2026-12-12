@@ -4,6 +4,7 @@ import PaymentView from '../PaymentView.vue'
 import { PAYMENT_RECOVERY_STORAGE_KEY } from '@/components/payment/paymentFlow'
 import { formatPaymentAmount } from '@/components/payment/currency'
 import AmountInput from '@/components/payment/AmountInput.vue'
+import PaymentMethodSelector from '@/components/payment/PaymentMethodSelector.vue'
 import SubscriptionPlanCard from '@/components/payment/SubscriptionPlanCard.vue'
 import en from '@/i18n/locales/en'
 import zh from '@/i18n/locales/zh'
@@ -103,9 +104,8 @@ vi.mock('@/api/payment', () => ({
   },
 }))
 
-vi.mock('@/utils/device', () => ({
-  isMobileDevice: () => true,
-}))
+const mobileDevice = vi.hoisted(() => vi.fn(() => true))
+vi.mock('@/utils/device', () => ({ isMobileDevice: mobileDevice }))
 
 function checkoutInfoFixture(overrides: Partial<CheckoutInfoResponse> = {}) {
   const wxpayMethod: MethodLimit = {
@@ -427,6 +427,44 @@ describe('PaymentView subscription renewal mode', () => {
   it('does not show renewal choices for a first subscription purchase', async () => {
     const wrapper = await mountSubscriptionConfirm()
     expect(wrapper.find('[data-test="renewal-mode-selector"]').exists()).toBe(false)
+  })
+})
+
+describe('PaymentView desktop QR checkout', () => {
+  it.each([
+    { mobile: false, wechat: false, available: true, expected: 'wxpay_official' },
+    { mobile: false, wechat: false, available: false, expected: 'wxpay' },
+    { mobile: true, wechat: false, available: true, expected: 'wxpay' },
+    { mobile: true, wechat: true, available: true, expected: 'wxpay' },
+    { mobile: false, wechat: true, available: true, expected: 'wxpay' },
+  ])('selects $expected for mobile=$mobile wechat=$wechat available=$available', async ({ mobile, wechat, available, expected }) => {
+    routeState.path = '/purchase'
+    routeState.query = {}
+    window.localStorage.clear()
+    const agent = vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(wechat ? 'MicroMessenger' : 'Chrome')
+    mobileDevice.mockReturnValue(mobile)
+    const { wxpay } = checkoutInfoFixture().data.methods
+    getCheckoutInfo.mockReset().mockResolvedValue(checkoutInfoFixture({
+      methods: { wxpay, wxpay_official: { ...wxpay, available } },
+    }))
+    const wrapper = shallowMount(PaymentView, {
+      global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, Teleport: true, Transition: false } },
+    })
+    try {
+      await flushPromises()
+      const selector = wrapper.getComponent(PaymentMethodSelector)
+      expect(selector.props('selected')).toBe(expected)
+      const methods = selector.props('methods').map(method => method.type)
+      expect(methods).toContain('wxpay')
+      expect(methods.includes('wxpay_official')).toBe(!mobile && !wechat)
+      selector.vm.$emit('select', 'wxpay')
+      await flushPromises()
+      expect(selector.props('selected')).toBe('wxpay')
+    } finally {
+      wrapper.unmount()
+      agent.mockRestore()
+      mobileDevice.mockReturnValue(true)
+    }
   })
 })
 

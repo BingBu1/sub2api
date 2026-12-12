@@ -341,6 +341,7 @@ export default {
       card: 'Card',
       link: 'Link',
       alipay_direct: 'Alipay (Direct)',
+      wxpay_official: 'WeChat QR',
       wxpay_direct: 'WeChat Pay (Direct)',
     },
     status: {

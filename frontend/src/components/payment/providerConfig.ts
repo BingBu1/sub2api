@@ -76,7 +76,7 @@ export const PROVIDER_SUPPORTED_TYPES: Record<string, string[]> = {
 export const EASYPAY_PAYMENT_MODES = ['qrcode', 'popup'] as const
 
 /** Fixed display order for user-facing payment methods */
-export const METHOD_ORDER = ['alipay', 'alipay_direct', 'wxpay', 'wxpay_direct', 'stripe', 'airwallex', ...BEPUSDT_TRADE_TYPES.map(method => method.value)] as const
+export const METHOD_ORDER = ['wxpay_official', 'alipay', 'alipay_direct', 'wxpay', 'wxpay_direct', 'stripe', 'airwallex', ...BEPUSDT_TRADE_TYPES.map(method => method.value)] as const
 
 export function getDefaultSupportedTypes(providerKey: string): string[] {
   return providerKey === 'bepusdt' ? ['usdt.trc20'] : [...(PROVIDER_SUPPORTED_TYPES[providerKey] || [])]
@@ -87,7 +87,7 @@ export function isBuiltInAlipayMethod(type: string): boolean {
 }
 
 export function isBuiltInWxpayMethod(type: string): boolean {
-  return type === 'wxpay' || type === 'wxpay_direct'
+  return type === 'wxpay' || type === 'wxpay_direct' || type === 'wxpay_official'
 }
 
 /** Payment mode constants */
@@ -205,6 +205,12 @@ export const PROVIDER_CONFIG_FIELDS: Record<string, ConfigFieldDef[]> = {
 
 export function getProviderConfigFields(providerKey: string, config: Record<string, string>): ConfigFieldDef[] {
   const fields = PROVIDER_CONFIG_FIELDS[providerKey] || []
+  if (providerKey === 'wxpay' && config.apiVersion === 'v2') {
+    return [
+      ...fields.filter(field => ['appId', 'mchId'].includes(field.key)),
+      { key: 'apiV2Key', label: '', sensitive: true },
+    ]
+  }
   return providerKey === 'bepusdt' && config.mode === 'embedded'
     ? fields.filter(field => !['apiBase', 'apiToken'].includes(field.key))
     : fields

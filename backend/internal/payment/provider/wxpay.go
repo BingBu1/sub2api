@@ -248,10 +248,10 @@ func (w *Wxpay) prepayNative(ctx context.Context, c *core.Client, req payment.Cr
 	if err != nil {
 		return nil, fmt.Errorf("wxpay native prepay: %w", err)
 	}
-	codeURL := ""
-	if resp.CodeUrl != nil {
-		codeURL = *resp.CodeUrl
+	if resp == nil || strings.TrimSpace(wxSV(resp.CodeUrl)) == "" {
+		return nil, fmt.Errorf("wxpay native prepay: missing code_url")
 	}
+	codeURL := strings.TrimSpace(*resp.CodeUrl)
 	return &payment.CreatePaymentResponse{TradeNo: req.OrderID, QRCode: codeURL}, nil
 }
 

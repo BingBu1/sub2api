@@ -97,7 +97,7 @@ func (h *PaymentHandler) GetCheckoutInfo(c *gin.Context) {
 	ctx := c.Request.Context()
 
 	// Fetch limits (methods + global range)
-	limitsResp, err := h.configService.GetAvailableMethodLimits(ctx)
+	limitsResp, err := h.configService.GetCheckoutMethodLimits(ctx, isMobile(c), isWeChatBrowser(c))
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
@@ -224,7 +224,7 @@ func parseFeatures(raw string) []string {
 // GetLimits returns per-payment-type limits derived from enabled provider instances.
 // GET /api/v1/payment/limits
 func (h *PaymentHandler) GetLimits(c *gin.Context) {
-	resp, err := h.configService.GetAvailableMethodLimits(c.Request.Context())
+	resp, err := h.configService.GetCheckoutMethodLimits(c.Request.Context(), isMobile(c), isWeChatBrowser(c))
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
@@ -276,7 +276,8 @@ func (h *PaymentHandler) CreateOrder(c *gin.Context) {
 
 	mobile := isMobile(c)
 	if req.IsMobile != nil {
-		mobile = *req.IsMobile
+		// The desktop QR option must not override a mobile user agent on a retry.
+		mobile = *req.IsMobile || (mobile && strings.TrimSpace(req.PaymentType) == payment.TypeWxpayOfficial)
 	}
 	result, err := h.paymentService.CreateOrder(c.Request.Context(), service.CreateOrderRequest{
 		UserID:          subject.UserID,

@@ -365,6 +365,7 @@ export default {
       card: '银行卡',
       link: 'Link',
       alipay_direct: '支付宝（直连）',
+      wxpay_official: '微信扫码',
       wxpay_direct: '微信支付（直连）',
     },
     status: {

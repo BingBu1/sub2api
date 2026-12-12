@@ -110,7 +110,7 @@ describe('GatewayLanding final handoff', () => {
     expect(wrapper.findAll('.network-core-platform')).toHaveLength(3)
     expect(wrapper.find('.network-core-label').text()).toContain('zipkiwi')
     expect(wrapper.find('.telemetry-metrics').exists()).toBe(true)
-    expect(wrapper.findAll('.telemetry-ranking li strong').map(row => row.text())).toEqual(['Claude Opus 5.5', 'ChatGPT 6.2 Sol', 'Gemini Carbon'])
+    expect(wrapper.findAll('.telemetry-ranking li strong').map(row => row.text())).toEqual(['Claude Opus 5.5', 'ChatGPT 6.2 Sol', 'Gemini 4 Carbon'])
     expect(wrapper.findAll('.telemetry-ranking li span:last-child').map(row => row.text())).toEqual(['100%', '99.8%', '97.7%'])
     expect(wrapper.get('[data-testid="telemetry-tokens"]').text()).toBe('29,307,542,080,000')
     expect(wrapper.find('.telemetry-success').text()).toContain('100%')

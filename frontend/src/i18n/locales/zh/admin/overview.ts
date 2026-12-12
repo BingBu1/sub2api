@@ -422,11 +422,38 @@ export default {
     },
 
     affiliates: {
+      manual: {
+        bindTitle: '添加邀请关系',
+        rebateTitle: '手动添加返利',
+        inviter: '邀请人（返利收款人）',
+        bindHint: '为已有用户补充邀请关系。已有其他邀请人时不会覆盖；此操作不会自动补发历史返利。',
+        rebateHint: '直接给邀请人增加可用返利额度。被邀请人尚未绑定时会同时建立邀请关系；已有其他归属时会提示冲突。',
+        amount: '返利金额（USD）',
+        amountHint: '填写实际返利金额，最多 8 位小数，单笔不超过 1,000,000 USD。立即可提取，不受自动返利比例、冻结期、有效期和上限限制，不扣除被邀请人的余额。',
+        note: '操作备注（必填）',
+        notePlaceholder: '例如：补录邀请关系、补发某次充值的返利',
+        bindSummary: '确认将 {invitee} 绑定到邀请人 {inviter}。',
+        rebateSummary: '确认以 {invitee} 为被邀请人，向 {inviter} 增加 ${amount} 返利。',
+        confirm: '确认添加',
+        retry: '查询结果 / 重试',
+        uncertain: '上次提交结果尚未确认，可能已经成功。已保留原始操作，重试不会重复入账。',
+        bindSuccess: '邀请关系已保存',
+        rebateSuccess: '返利已添加到邀请人的可用返利额度',
+        replayed: '该操作此前已成功，本次未重复添加',
+        source: '手动返利',
+        actor: '操作管理员 #{id}'
+      },
       invitesDescription: '查看全站邀请关系和被邀请用户累计返利',
       rebatesDescription: '查看每一笔返利入账，包括充值订单、兑换码和管理员充值产生的返利',
       transfersDescription: '查看返利额度转入余额与线下提现的流水',
       errors: {
         loadFailed: '加载邀请返利记录失败',
+        AFFILIATE_ALREADY_BOUND: '该被邀请人已有其他邀请人，不能覆盖原邀请关系',
+        AFFILIATE_RELATIONSHIP_INVALID: '邀请人与被邀请人不能相同，也不能形成循环邀请',
+        AFFILIATE_MANUAL_AMOUNT_INVALID: '请输入大于 0、不超过 1,000,000 的返利金额，最多 8 位小数',
+        AFFILIATE_ADMIN_NOTE_REQUIRED: '请填写 1 至 500 字的操作备注',
+        USER_NOT_FOUND: '用户不存在或已删除',
+        IDEMPOTENCY_KEY_CONFLICT: '操作标识与先前提交不一致，请核对返利记录',
         AFFILIATE_QUOTA_INSUFFICIENT: '可提取返利额度不足',
         AFFILIATE_WITHDRAW_AMOUNT_INVALID: '提现金额无效'
       },

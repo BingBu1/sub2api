@@ -253,3 +253,13 @@ func (p webhookHandlerProviderStub) VerifyNotification(context.Context, string, 
 func (p webhookHandlerProviderStub) Refund(context.Context, payment.RefundRequest) (*payment.RefundResponse, error) {
 	panic("unexpected call")
 }
+
+func TestWxpayV2WebhookXML(t *testing.T) {
+	require.Equal(t, "test1", extractOutTradeNo("<xml><out_trade_no><![CDATA[test1]]></out_trade_no></xml>", payment.TypeWxpay))
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Set("wxpayV2", true)
+	writeSuccessResponse(c, payment.TypeWxpay)
+	require.Contains(t, rec.Header().Get("Content-Type"), "application/xml")
+	require.Contains(t, rec.Body.String(), "<return_code>SUCCESS</return_code>")
+}

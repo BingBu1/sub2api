@@ -22,7 +22,14 @@ func CreateProvider(providerKey string, instanceID string, config map[string]str
 	case payment.TypeAlipay:
 		return NewAlipay(instanceID, config)
 	case payment.TypeWxpay:
-		return NewWxpay(instanceID, config)
+		switch config["apiVersion"] {
+		case "v2":
+			return newWxpayV2(config)
+		case "", "v3":
+			return NewWxpay(instanceID, config)
+		default:
+			return nil, fmt.Errorf("unknown wxpay API version")
+		}
 	case payment.TypeStripe:
 		return NewStripe(instanceID, config)
 	case payment.TypeAirwallex:

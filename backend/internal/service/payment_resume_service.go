@@ -115,6 +115,9 @@ func (s *PaymentResumeService) ensureSigningKey() error {
 }
 
 func NormalizeVisibleMethod(method string) string {
+	if strings.TrimSpace(method) == payment.TypeWxpayOfficial {
+		return payment.TypeWxpayOfficial
+	}
 	return payment.GetBasePaymentType(strings.TrimSpace(method))
 }
 
@@ -197,6 +200,9 @@ func (lb *visibleMethodLoadBalancer) GetInstanceConfig(ctx context.Context, inst
 
 func (lb *visibleMethodLoadBalancer) SelectInstance(ctx context.Context, providerKey string, paymentType payment.PaymentType, strategy payment.Strategy, orderAmount float64) (*payment.InstanceSelection, error) {
 	visibleMethod := NormalizeVisibleMethod(paymentType)
+	if visibleMethod == payment.TypeWxpayOfficial {
+		return lb.inner.SelectInstance(ctx, payment.TypeWxpay, visibleMethod, strategy, orderAmount)
+	}
 	if providerKey != "" || (visibleMethod != payment.TypeAlipay && visibleMethod != payment.TypeWxpay) {
 		return lb.inner.SelectInstance(ctx, providerKey, paymentType, strategy, orderAmount)
 	}

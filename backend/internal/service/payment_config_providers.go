@@ -114,7 +114,7 @@ var providerSensitiveConfigFields = map[string]map[string]struct{}{
 	payment.TypeBEpusdt:   {"apitoken": {}},
 	payment.TypeEasyPay:   {"pkey": {}},
 	payment.TypeAlipay:    {"privatekey": {}, "publickey": {}, "alipaypublickey": {}},
-	payment.TypeWxpay:     {"privatekey": {}, "apiv3key": {}, "publickey": {}},
+	payment.TypeWxpay:     {"privatekey": {}, "apiv2key": {}, "apiv3key": {}, "publickey": {}},
 	payment.TypeStripe:    {"secretkey": {}, "webhooksecret": {}},
 	payment.TypeAirwallex: {"apikey": {}, "webhooksecret": {}},
 }
@@ -127,7 +127,7 @@ var providerPendingOrderProtectedConfigFields = map[string]map[string]struct{}{
 	payment.TypeBEpusdt:   {"apitoken": {}, "apibase": {}, "currency": {}, "mode": {}},
 	payment.TypeEasyPay:   {"pkey": {}, "pid": {}},
 	payment.TypeAlipay:    {"privatekey": {}, "publickey": {}, "alipaypublickey": {}, "appid": {}},
-	payment.TypeWxpay:     {"privatekey": {}, "apiv3key": {}, "publickey": {}, "appid": {}, "mpappid": {}, "mchid": {}, "publickeyid": {}, "certserial": {}},
+	payment.TypeWxpay:     {"privatekey": {}, "apiv2key": {}, "apiversion": {}, "apiv3key": {}, "publickey": {}, "appid": {}, "mpappid": {}, "mchid": {}, "publickeyid": {}, "certserial": {}},
 	payment.TypeStripe:    {"secretkey": {}, "webhooksecret": {}, "currency": {}},
 	payment.TypeAirwallex: {"clientid": {}, "apikey": {}, "webhooksecret": {}, "apibase": {}, "accountid": {}, "currency": {}},
 }
@@ -192,6 +192,11 @@ func (s *PaymentConfigService) CreateProviderInstance(ctx context.Context, req C
 	if err := validateProviderRequest(req.ProviderKey, req.Name, typesStr); err != nil {
 		return nil, err
 	}
+	if req.ProviderKey == payment.TypeWxpay && req.Config["apiVersion"] == "v2" {
+		if !payment.IsOfficialWechatRoute(req.ProviderKey, typesStr) || req.RefundEnabled || req.AllowUserRefund {
+			return nil, infraerrors.BadRequest("VALIDATION_ERROR", "WeChat Pay v2 requires the desktop Native route with refunds disabled")
+		}
+	}
 	if req.ProviderKey == payment.TypeEasyPay {
 		if err := validateEasyPayCustomMethods(req.Config, typesStr); err != nil {
 			return nil, err
@@ -218,7 +223,19 @@ func (s *PaymentConfigService) CreateProviderInstance(ctx context.Context, req C
 		Save(ctx)
 }
 
+func validateOfficialWechatRoute(providerKey, supportedTypes string) error {
+	for _, method := range splitTypes(supportedTypes) {
+		if method == payment.TypeWxpayOfficial && !payment.IsOfficialWechatRoute(providerKey, supportedTypes) {
+			return infraerrors.BadRequest("VALIDATION_ERROR", "official WeChat checkout requires a dedicated WeChat provider")
+		}
+	}
+	return nil
+}
+
 func validateProviderRequest(providerKey, name, supportedTypes string) error {
+	if err := validateOfficialWechatRoute(providerKey, supportedTypes); err != nil {
+		return err
+	}
 	if strings.TrimSpace(name) == "" {
 		return infraerrors.BadRequest("VALIDATION_ERROR", "provider name is required")
 	}
@@ -325,6 +342,9 @@ func (s *PaymentConfigService) UpdateProviderInstance(ctx context.Context, id in
 	nextSupportedTypes := current.SupportedTypes
 	if req.SupportedTypes != nil {
 		nextSupportedTypes = joinTypes(req.SupportedTypes)
+		if err := validateOfficialWechatRoute(current.ProviderKey, nextSupportedTypes); err != nil {
+			return nil, err
+		}
 	}
 	if current.ProviderKey == payment.TypeBEpusdt {
 		if err := validateProviderRequest(current.ProviderKey, current.Name, nextSupportedTypes); err != nil {
@@ -346,6 +366,9 @@ func (s *PaymentConfigService) UpdateProviderInstance(ctx context.Context, id in
 		mergedConfig, err = s.mergeConfig(ctx, id, req.Config)
 		if err != nil {
 			return nil, err
+		}
+		if current.ProviderKey == payment.TypeWxpay && (currentConfig["apiVersion"] == "v2") != (mergedConfig["apiVersion"] == "v2") {
+			return nil, infraerrors.BadRequest("VALIDATION_ERROR", "create a new instance to switch WeChat Pay API versions")
 		}
 		if hasPendingOrderProtectedConfigChange(current.ProviderKey, currentConfig, mergedConfig) {
 			count, err := getPendingOrderCount()
@@ -373,6 +396,11 @@ func (s *PaymentConfigService) UpdateProviderInstance(ctx context.Context, id in
 		configToValidate, err = s.decryptConfig(current.Config)
 		if err != nil {
 			return nil, fmt.Errorf("decrypt existing config: %w", err)
+		}
+	}
+	if current.ProviderKey == payment.TypeWxpay {
+		if configToValidate["apiVersion"] == "v2" && (!payment.IsOfficialWechatRoute(current.ProviderKey, nextSupportedTypes) || (req.RefundEnabled != nil && *req.RefundEnabled) || (req.AllowUserRefund != nil && *req.AllowUserRefund)) {
+			return nil, infraerrors.BadRequest("VALIDATION_ERROR", "WeChat Pay v2 requires the desktop Native route with refunds disabled")
 		}
 	}
 	if current.ProviderKey == payment.TypeEasyPay {

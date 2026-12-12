@@ -16,12 +16,14 @@ const (
 	TypeWxpay        PaymentType = "wxpay"
 	TypeAlipayDirect PaymentType = "alipay_direct"
 	TypeWxpayDirect  PaymentType = "wxpay_direct"
-	TypeStripe       PaymentType = "stripe"
-	TypeCard         PaymentType = "card"
-	TypeLink         PaymentType = "link"
-	TypeEasyPay      PaymentType = "easypay"
-	TypeAirwallex    PaymentType = "airwallex"
-	TypeBEpusdt      PaymentType = "bepusdt"
+	// Unlike wxpay_direct, this is a separate checkout route.
+	TypeWxpayOfficial PaymentType = "wxpay_official"
+	TypeStripe        PaymentType = "stripe"
+	TypeCard          PaymentType = "card"
+	TypeLink          PaymentType = "link"
+	TypeEasyPay       PaymentType = "easypay"
+	TypeAirwallex     PaymentType = "airwallex"
+	TypeBEpusdt       PaymentType = "bepusdt"
 )
 
 // Order status constants shared across payment and service layers.

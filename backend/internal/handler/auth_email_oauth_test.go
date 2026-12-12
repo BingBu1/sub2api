@@ -427,6 +427,10 @@ func (r *oauthEmailAffiliateRepoStub) SetUserRebateRate(context.Context, int64, 
 	panic("unexpected SetUserRebateRate call")
 }
 
+func (r *oauthEmailAffiliateRepoStub) SetUserRebateDurationDays(context.Context, int64, *int) error {
+	panic("unexpected SetUserRebateDurationDays call")
+}
+
 func (r *oauthEmailAffiliateRepoStub) BatchSetUserRebateRate(context.Context, []int64, *float64) error {
 	panic("unexpected BatchSetUserRebateRate call")
 }

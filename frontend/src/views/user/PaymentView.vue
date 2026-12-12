@@ -627,7 +627,14 @@ watch(tabs, (available) => {
   if (leavingSubscription) selectedPlan.value = null
 })
 
-const visibleMethods = computed(() => getVisibleMethods(checkout.value.methods))
+const visibleMethods = computed(() => {
+  const methods = getVisibleMethods(checkout.value.methods)
+  // iPadOS and some WebViews report a desktop user agent to the server.
+  if (isMobileDevice() || /MicroMessenger/i.test(window.navigator.userAgent)) {
+    delete methods.wxpay_official
+  }
+  return methods
+})
 const enabledMethods = computed(() => Object.keys(visibleMethods.value))
 const validAmount = computed(() => amount.value ?? 0)
 const balanceRechargeMultiplier = computed(() => {
@@ -651,9 +658,9 @@ const planGridClass = computed(() => {
 
 // Check if an amount fits a method's [min, max]. 0 = no limit.
 function amountFitsMethod(amt: number, methodType: string): boolean {
-  if (amt <= 0) return true
   const ml = visibleMethods.value[methodType]
-  if (!ml) return false
+  if (!ml || ml.available === false) return false
+  if (amt <= 0) return true
   if (ml.single_min > 0 && amt < ml.single_min) return false
   if (ml.single_max > 0 && amt > ml.single_max) return false
   return true
@@ -1204,7 +1211,7 @@ function applyScenarioError(err: unknown, paymentMethod: string): boolean {
 
 async function resumeWechatPaymentFromQuery() {
   const resume = parseWechatResumeRoute(route.query, checkout.value.plans, validAmount.value)
-  if (!resume) {
+  if (!resume || resume.paymentType === 'wxpay_official') {
     return
   }
 
@@ -1250,7 +1257,7 @@ onMounted(async () => {
         const bi = order.indexOf(b)
         return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi)
       })
-      selectedMethod.value = sorted[0]
+      selectedMethod.value = sorted.find(type => visibleMethods.value[type]?.available !== false) ?? sorted[0]
     }
     if (typeof window !== 'undefined') {
       if (hasWechatResumeQuery(route.query)) {

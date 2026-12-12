@@ -16,6 +16,7 @@ const messages: Record<string, string> = {
   'admin.settings.payment.customMethodDisplayNamePlaceholder': '信用卡',
   'admin.settings.payment.paymentGuideTrigger': 'View payment guide',
   'admin.settings.payment.alipayGuideSummary': 'Desktop prefers QR precreate and falls back to cashier; mobile prefers WAP checkout.',
+  'admin.settings.payment.wxpayOfficialSummary': 'Native QR on desktop only.',
   'admin.settings.payment.wxpayGuideSummary': 'Desktop prefers Native QR; mobile routes to JSAPI or H5 based on browser context.',
   'admin.settings.payment.airwallexGuideSummary': 'Use Payment Acceptance read/write only.',
   'admin.settings.payment.stripeWebhookHint': 'Configure Stripe webhook.',
@@ -96,6 +97,43 @@ function mountDialog(options: { editing?: ProviderInstance | null } = {}) {
 }
 
 describe('PaymentProviderDialog callback URLs', () => {
+  it('creates a disabled, separate WeChat checkout with its own notification URL', async () => {
+    const wrapper = mountDialog()
+    ;(wrapper.vm as unknown as { reset: (key: string) => void }).reset('wxpay')
+    await nextTick()
+    expect((wrapper.get('#wechat-entry').element as HTMLSelectElement).value).toBe('wxpay_official')
+    for (const field of wrapper.findAll('input[type="text"], textarea')) {
+      if (!field.classes().includes('!rounded-r-none')) await field.setValue('test-value')
+    }
+    await wrapper.get('form').trigger('submit')
+    const payload = wrapper.emitted('save')?.[0]?.[0] as ProviderInstance
+    expect(payload.enabled).toBe(false)
+    expect(payload.provider_key).toBe('wxpay')
+    expect(payload.supported_types).toEqual(['wxpay_official'])
+    expect(payload.config?.notifyUrl).toContain('/api/v1/payment/webhook/wxpay')
+  })
+
+  it('saves a separate v2 Native route with a masked key and no v3 credentials', async () => {
+    const wrapper = mountDialog()
+    ;(wrapper.vm as unknown as { reset: (key: string) => void }).reset('wxpay')
+    await nextTick()
+    await wrapper.get('#wechat-version').setValue('v2')
+    expect(wrapper.text()).not.toContain('field_certSerial')
+    expect(wrapper.find('textarea').exists()).toBe(false)
+    for (const field of wrapper.findAll('input[type="text"]')) {
+      if (!field.classes().includes('!rounded-r-none')) await field.setValue('test-value')
+    }
+    await wrapper.get('input[type="password"]').setValue('k'.repeat(32))
+    await wrapper.get('form').trigger('submit')
+    const payload = wrapper.emitted('save')?.[0]?.[0] as ProviderInstance
+    expect(payload).toMatchObject({ enabled: false, refund_enabled: false, supported_types: ['wxpay_official'],
+      config: { apiVersion: 'v2', apiV2Key: 'k'.repeat(32), appId: 'test-value', mchId: 'test-value' } })
+    expect(payload.config?.notifyUrl).toContain('/api/v1/payment/webhook/wxpay')
+    await wrapper.get('#wechat-entry').setValue('wxpay')
+    expect(wrapper.find('#wechat-version').exists()).toBe(false)
+    expect(wrapper.text()).toContain('field_certSerial')
+  })
+
   it('defaults to built-in collection and saves without gateway credentials', async () => {
     const wrapper = mountDialog()
     ;(wrapper.vm as unknown as { reset: (key: string) => void }).reset('bepusdt')
@@ -179,7 +217,7 @@ describe('PaymentProviderDialog payment guide', () => {
 
   it.each([
     ['alipay', 'admin.settings.payment.alipayGuideSummary'],
-    ['wxpay', 'admin.settings.payment.wxpayGuideSummary'],
+    ['wxpay', 'admin.settings.payment.wxpayOfficialSummary'],
     ['airwallex', 'admin.settings.payment.airwallexGuideSummary'],
   ])('shows the payment guide summary for %s', async (providerKey, summaryKey) => {
     const wrapper = mountDialog()

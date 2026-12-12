@@ -79,6 +79,12 @@ func (r *affiliateRepository) GetAffiliateByCode(ctx context.Context, code strin
 func (r *affiliateRepository) BindInviter(ctx context.Context, userID, inviterID int64) (bool, error) {
 	var bound bool
 	err := r.withTx(ctx, func(txCtx context.Context, txClient *dbent.Client) error {
+		if err := lockAffiliateGraph(txCtx, txClient); err != nil {
+			return err
+		}
+		if err := validateAffiliateGraph(txCtx, txClient, userID, inviterID); err != nil {
+			return err
+		}
 		if _, err := ensureUserAffiliateWithClient(txCtx, txClient, userID); err != nil {
 			return err
 		}
@@ -674,6 +680,8 @@ SELECT po.id,
        ual.amount::double precision,
        COALESCE(po.payment_type, ''),
        COALESCE(po.status, ''),
+       ual.admin_actor_id,
+       COALESCE(ual.admin_note, ''),
        ual.created_at
 `+baseJoin+where+`
 `+orderBy+`
@@ -688,6 +696,7 @@ LIMIT $`+fmt.Sprint(len(args)-1)+` OFFSET $`+fmt.Sprint(len(args)), args...)
 		var item service.AffiliateRebateRecord
 		var orderID sql.NullInt64
 		var inviteeID sql.NullInt64
+		var adminActorID sql.NullInt64
 		var orderAmount sql.NullFloat64
 		var payAmount sql.NullFloat64
 		if err := rows.Scan(
@@ -704,11 +713,14 @@ LIMIT $`+fmt.Sprint(len(args)-1)+` OFFSET $`+fmt.Sprint(len(args)), args...)
 			&item.RebateAmount,
 			&item.PaymentType,
 			&item.OrderStatus,
+			&adminActorID,
+			&item.AdminNote,
 			&item.CreatedAt,
 		); err != nil {
 			return nil, 0, err
 		}
 		item.OrderID = nullableInt64Ptr(orderID)
+		item.AdminActorID = nullableInt64Ptr(adminActorID)
 		item.InviteeID = nullableInt64Ptr(inviteeID)
 		item.OrderAmount = nullableFloat64Ptr(orderAmount)
 		item.PayAmount = nullableFloat64Ptr(payAmount)

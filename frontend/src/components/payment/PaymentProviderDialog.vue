@@ -32,7 +32,7 @@
       <!-- Toggles + Payment mode + Supported types (single row) -->
       <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
         <ToggleSwitch :label="t('common.enabled')" :checked="form.enabled" @toggle="form.enabled = !form.enabled" />
-        <ToggleSwitch v-if="form.provider_key !== 'bepusdt'" :label="t('admin.settings.payment.refundEnabled')" :checked="form.refund_enabled" @toggle="form.refund_enabled = !form.refund_enabled; if (!form.refund_enabled) form.allow_user_refund = false" />
+        <ToggleSwitch v-if="form.provider_key !== 'bepusdt' && !wechatV2" :label="t('admin.settings.payment.refundEnabled')" :checked="form.refund_enabled" @toggle="form.refund_enabled = !form.refund_enabled; if (!form.refund_enabled) form.allow_user_refund = false" />
         <ToggleSwitch v-if="form.refund_enabled" :label="t('admin.settings.payment.allowUserRefund')" :checked="form.allow_user_refund" @toggle="form.allow_user_refund = !form.allow_user_refund" />
         <div v-if="supportsPaymentMode" class="flex items-center gap-2">
           <span class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.settings.payment.paymentMode') }}</span>
@@ -68,6 +68,23 @@
             >{{ pt.label }}</button>
           </div>
         </div>
+      </div>
+
+      <div v-if="form.provider_key === 'wxpay'" class="space-y-1">
+        <label class="input-label" for="wechat-entry">{{ t('admin.settings.payment.wechatEntry') }}</label>
+        <select id="wechat-entry" class="input" :disabled="!!editing" :value="form.supported_types.includes('wxpay_official') ? 'wxpay_official' : 'wxpay'" @change="setWechatEntry">
+          <option value="wxpay_official">{{ t('payment.methods.wxpay_official') }}</option>
+          <option value="wxpay">{{ t('payment.methods.wxpay') }}</option>
+        </select>
+        <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.settings.payment.wechatEntryHint') }}</p>
+        <template v-if="form.supported_types.includes('wxpay_official')">
+          <label class="input-label" for="wechat-version">{{ t('admin.settings.payment.wechatVersion') }}</label>
+          <select id="wechat-version" class="input" :disabled="!!editing" :value="config.apiVersion || 'v3'" @change="setWechatVersion(($event.target as HTMLSelectElement).value)">
+            <option value="v2">API v2 · Native</option>
+            <option value="v3">API v3 · Native</option>
+          </select>
+          <p v-if="wechatV2" class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.settings.payment.wechatV2Hint') }}</p>
+        </template>
       </div>
 
       <div v-if="form.provider_key === 'bepusdt'" class="space-y-2">
@@ -171,7 +188,7 @@
               <span v-else class="text-red-500"> *</span>
             </label>
             <textarea
-              v-if="field.sensitive && field.key.toLowerCase().includes('key') && field.key !== 'pkey'"
+              v-if="field.sensitive && field.key.toLowerCase().includes('key') && !['pkey', 'apiV2Key'].includes(field.key)"
               v-model="config[field.key]"
               rows="3"
               class="input font-mono text-xs"
@@ -517,28 +534,28 @@ const paymentGuide = computed<PaymentGuide | null>(() => {
   }
 
   if (form.provider_key === 'wxpay') {
+    const separate = form.supported_types.includes('wxpay_official')
     return {
-      summary: t('admin.settings.payment.wxpayGuideSummary'),
-      note: t('admin.settings.payment.wxpayGuideNote'),
+      summary: t(separate ? 'admin.settings.payment.wxpayOfficialSummary' : 'admin.settings.payment.wxpayGuideSummary'),
+      note: separate ? undefined : t('admin.settings.payment.wxpayGuideNote'),
       items: [
         {
           title: t('admin.settings.payment.wxpayGuideNativeTitle'),
           open: t('admin.settings.payment.wxpayGuideNativeOpen'),
           call: t('admin.settings.payment.wxpayGuideNativeCall'),
-          fallback: t('admin.settings.payment.wxpayGuideNativeFallback'),
+          fallback: t(separate ? 'admin.settings.payment.wxpayOfficialFallback' : 'admin.settings.payment.wxpayGuideNativeFallback'),
         },
-        {
+        ...(separate ? [] : [{
           title: t('admin.settings.payment.wxpayGuideJsapiTitle'),
           open: t('admin.settings.payment.wxpayGuideJsapiOpen'),
           call: t('admin.settings.payment.wxpayGuideJsapiCall'),
           fallback: t('admin.settings.payment.wxpayGuideJsapiFallback'),
-        },
-        {
+        }, {
           title: t('admin.settings.payment.wxpayGuideH5Title'),
           open: t('admin.settings.payment.wxpayGuideH5Open'),
           call: t('admin.settings.payment.wxpayGuideH5Call'),
           fallback: t('admin.settings.payment.wxpayGuideH5Fallback'),
-        },
+        }]),
       ],
     }
   }
@@ -562,7 +579,7 @@ const limitableTypes = computed(() => {
   const selected = form.supported_types.filter(t => t !== 'easypay')
   return selected.map(v => {
     const found = props.allPaymentTypes.find(pt => pt.value === v) || availableTypes.value.find(pt => pt.value === v)
-    return found || { value: v, label: v }
+    return found || { value: v, label: t(`payment.methods.${v}`, v) }
   })
 })
 
@@ -601,12 +618,42 @@ function removeEasyPayCustomMethod(index: number) {
   easyPayCustomMethods.splice(index, 1)
 }
 
+const wechatV2 = computed(() => form.provider_key === 'wxpay' && config.apiVersion === 'v2')
+
+function setWechatVersion(version: string) {
+  config.apiVersion = version
+  const keys = getProviderConfigFields('wxpay', config).map(field => field.key)
+  for (const key of Object.keys(config)) {
+    if (key !== 'apiVersion' && !keys.includes(key)) delete config[key]
+  }
+  if (wechatV2.value) {
+    form.refund_enabled = false
+    form.allow_user_refund = false
+  }
+}
+
+function setWechatEntry(event: Event) {
+  const entry = (event.target as HTMLSelectElement).value
+  const previous = form.supported_types[0]
+  if (previous && limits[previous]) {
+    limits[entry] = limits[previous]
+    delete limits[previous]
+  }
+  if (entry === 'wxpay' && wechatV2.value) setWechatVersion('v3')
+  form.supported_types = [entry]
+}
+
+function initializeProviderTypes(providerKey: string) {
+  form.supported_types = providerKey === 'wxpay' ? ['wxpay_official'] : getDefaultSupportedTypes(providerKey)
+  form.enabled = providerKey !== 'wxpay'
+}
+
 function onKeyChange() {
   if (form.provider_key === 'bepusdt') {
     form.refund_enabled = false
     form.allow_user_refund = false
   }
-  form.supported_types = getDefaultSupportedTypes(form.provider_key)
+  initializeProviderTypes(form.provider_key)
   form.payment_mode = defaultPaymentMode(form.provider_key)
   clearConfig()
   applyDefaults()
@@ -804,8 +851,7 @@ function emitValidationError(msg: string) {
 function reset(defaultKey: string) {
   form.name = ''
   form.provider_key = defaultKey
-  form.supported_types = getDefaultSupportedTypes(defaultKey)
-  form.enabled = true
+  initializeProviderTypes(defaultKey)
   form.payment_mode = defaultPaymentMode(defaultKey)
   form.refund_enabled = false
   form.allow_user_refund = false

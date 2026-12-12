@@ -311,6 +311,24 @@ describe('buildCreateOrderPayload', () => {
     })
   })
 
+  it('uses a separate official order for desktop WeChat QR checkout', () => {
+    const methods = getVisibleMethods({
+      wxpay: methodLimit({ single_min: 5 }),
+      wxpay_official: methodLimit({ single_min: 2 }),
+    })
+    expect(methods.wxpay.single_min).toBe(5)
+    expect(methods.wxpay_official.single_min).toBe(2)
+    const payload = buildCreateOrderPayload({
+      amount: 8, paymentType: 'wxpay_official', orderType: 'balance', isMobile: false, isWechatBrowser: false,
+    })
+    expect(payload).toMatchObject({ payment_type: 'wxpay_official', is_mobile: false, payment_source: 'hosted_redirect' })
+    const result = createOrderResult({ payment_type: payload.payment_type, qr_code: 'weixin://wxpay/bizpayurl?pr=test' })
+    const launch = decidePaymentLaunch(result, { visibleMethod: payload.payment_type, orderType: 'balance', isMobile: false })
+    expect(launch.kind).toBe('qr_waiting')
+    expect(launch.paymentState.paymentType).toBe('wxpay_official')
+    expect(launch.paymentState.qrCode).toBe(result.qr_code)
+  })
+
   it('uses WeChat in-app resume source for visible WeChat payments in the WeChat browser', () => {
     expect(buildCreateOrderPayload({
       amount: 128,

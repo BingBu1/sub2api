@@ -101,7 +101,16 @@
 }
 
 .markdown-body img {
-  @apply my-5 max-w-full rounded-xl border border-gray-200 shadow-md dark:border-dark-600;
+  @apply mx-auto my-4 block h-auto max-w-full rounded-xl border border-gray-200 dark:border-dark-600;
+}
+
+.markdown-body > :first-child {
+  margin-top: 0;
+}
+
+.markdown-body > :last-child,
+.markdown-body > p:last-child > img:last-child {
+  margin-bottom: 0;
 }
 
 .markdown-body strong {

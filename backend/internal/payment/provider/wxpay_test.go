@@ -467,6 +467,29 @@ func TestResolveWxpayCreateMode(t *testing.T) {
 	}
 }
 
+func TestWxpayOfficialDesktopNative(t *testing.T) {
+	original := wxpayNativePrepay
+	t.Cleanup(func() { wxpayNativePrepay = original })
+	const notify = "https://merchant.example/api/v1/payment/webhook/wxpay"
+	qr := "weixin://wxpay/bizpayurl?pr=test"
+	wxpayNativePrepay = func(_ context.Context, _ native.NativeApiService, req native.PrepayRequest) (*native.PrepayResponse, *core.APIResult, error) {
+		if wxSV(req.Appid) != "wx-test" || wxSV(req.Mchid) != "test-merchant" || wxSV(req.OutTradeNo) != "test-1" || wxSV(req.NotifyUrl) != notify || req.Amount == nil || req.Amount.Total == nil || *req.Amount.Total != 1234 {
+			t.Fatal("Native request does not match the desktop order")
+		}
+		return &native.PrepayResponse{CodeUrl: core.String(qr)}, nil, nil
+	}
+	w := &Wxpay{config: map[string]string{"appId": "wx-test", "mchId": "test-merchant", "notifyUrl": notify}, coreClient: &core.Client{}}
+	req := payment.CreatePaymentRequest{OrderID: "test-1", Amount: "12.34", PaymentType: payment.TypeWxpayOfficial, Subject: "Balance Recharge"}
+	got, err := w.CreatePayment(context.Background(), req)
+	if err != nil || got == nil || got.QRCode != qr || got.TradeNo != req.OrderID {
+		t.Fatalf("invalid QR checkout result: %+v %v", got, err)
+	}
+	qr = ""
+	if _, err = w.CreatePayment(context.Background(), req); err == nil {
+		t.Fatal("empty QR code must fail")
+	}
+}
+
 func TestCreatePaymentWithOpenIDReturnsJSAPIResult(t *testing.T) {
 	origJSAPIPrepay := wxpayJSAPIPrepayWithRequestPayment
 	origNativePrepay := wxpayNativePrepay

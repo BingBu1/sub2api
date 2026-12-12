@@ -16,6 +16,11 @@ import (
 // instances and returns limits for each, plus the global widest range.
 // Stripe sub-types (card, link) are aggregated under "stripe".
 func (s *PaymentConfigService) GetAvailableMethodLimits(ctx context.Context) (*MethodLimitsResponse, error) {
+	return s.GetCheckoutMethodLimits(ctx, false, false)
+}
+
+// Filter out the desktop QR route before computing the visible amount range.
+func (s *PaymentConfigService) GetCheckoutMethodLimits(ctx context.Context, mobile, inWechat bool) (*MethodLimitsResponse, error) {
 	instances, err := s.entClient.PaymentProviderInstance.Query().
 		Where(paymentproviderinstance.EnabledEQ(true)).All(ctx)
 	if err != nil {
@@ -23,6 +28,9 @@ func (s *PaymentConfigService) GetAvailableMethodLimits(ctx context.Context) (*M
 	}
 	typeInstances := pcGroupByPaymentType(instances)
 	typeInstances = s.pcApplyEnabledVisibleMethodInstances(ctx, typeInstances, instances)
+	if mobile || inWechat {
+		delete(typeInstances, payment.TypeWxpayOfficial)
+	}
 	resp := &MethodLimitsResponse{
 		Methods: make(map[string]MethodLimits, len(typeInstances)),
 	}
@@ -236,6 +244,9 @@ func pcGroupByPaymentType(instances []*dbent.PaymentProviderInstance) map[string
 			continue
 		}
 		for _, t := range splitTypes(inst.SupportedTypes) {
+			if t == payment.TypeWxpayOfficial && !payment.IsOfficialWechatRoute(inst.ProviderKey, inst.SupportedTypes) {
+				continue
+			}
 			add(t, inst)
 		}
 	}

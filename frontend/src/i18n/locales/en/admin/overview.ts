@@ -422,11 +422,38 @@ export default {
     },
 
     affiliates: {
+      manual: {
+        bindTitle: 'Add invitation',
+        rebateTitle: 'Add manual rebate',
+        inviter: 'Inviter (rebate recipient)',
+        bindHint: 'Assign an inviter to an existing user. Existing relationships cannot be replaced. This does not issue historical rebates.',
+        rebateHint: 'Credit the inviter with available affiliate quota. An unbound invitee will be linked in the same operation. Conflicting relationships are rejected.',
+        amount: 'Rebate amount (USD)',
+        amountHint: 'Enter the actual rebate, up to 8 decimals and 1,000,000 USD per operation. Immediately available; automatic rates, freezes, expiry and caps do not apply. The invitee is not charged.',
+        note: 'Reason (required)',
+        notePlaceholder: 'For example: restore an invitation or grant a missed rebate',
+        bindSummary: 'Link {invitee} to inviter {inviter}.',
+        rebateSummary: 'Credit ${amount} to {inviter}, with {invitee} as the invitee.',
+        confirm: 'Confirm addition',
+        retry: 'Check result / retry',
+        uncertain: 'The previous result is unknown and may have succeeded. Retry the saved operation without crediting twice.',
+        bindSuccess: 'Invitation saved',
+        rebateSuccess: 'Rebate added to the inviter’s available affiliate quota',
+        replayed: 'This operation already succeeded. Nothing was added again.',
+        source: 'Manual rebate',
+        actor: 'Administrator #{id}'
+      },
       invitesDescription: 'View site-wide inviter and invitee relationships',
       rebatesDescription: 'View every affiliate rebate accrual from recharge orders, redeem codes, and admin recharges',
       transfersDescription: 'View affiliate quota transfers into balance and offline withdrawals',
       errors: {
         loadFailed: 'Failed to load affiliate records',
+        AFFILIATE_ALREADY_BOUND: 'The invitee already has a different inviter; the relationship cannot be replaced',
+        AFFILIATE_RELATIONSHIP_INVALID: 'Inviter and invitee must differ and must not form an invitation cycle',
+        AFFILIATE_MANUAL_AMOUNT_INVALID: 'Enter a positive rebate up to 1,000,000 with at most 8 decimal places',
+        AFFILIATE_ADMIN_NOTE_REQUIRED: 'Enter a reason between 1 and 500 characters',
+        USER_NOT_FOUND: 'User does not exist or has been deleted',
+        IDEMPOTENCY_KEY_CONFLICT: 'The operation identifier conflicts with an earlier request; check the rebate records',
         AFFILIATE_QUOTA_INSUFFICIENT: 'Insufficient available affiliate quota',
         AFFILIATE_WITHDRAW_AMOUNT_INVALID: 'Invalid withdrawal amount'
       },

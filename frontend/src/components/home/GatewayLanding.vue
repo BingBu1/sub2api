@@ -461,7 +461,7 @@ const telemetryLoading = ref(true)
 const popularModels = [
   { name: 'Claude Opus 5.5', successRate: '100%' },
   { name: 'ChatGPT 6.2 Sol', successRate: '99.8%' },
-  { name: 'Gemini Carbon', successRate: '97.7%' },
+  { name: 'Gemini 4 Carbon', successRate: '97.7%' },
 ]
 const telemetryStatus = computed(() => telemetryError.value
   ? t('gateway.statisticsUnavailable')

@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -79,8 +80,8 @@ func (h *PaymentWebhookHandler) handleNotify(c *gin.Context, providerKey string)
 		// GET callbacks (e.g. EasyPay) pass params as URL query string
 		rawBody = c.Request.URL.RawQuery
 	} else {
-		body, err := io.ReadAll(io.LimitReader(c.Request.Body, maxWebhookBodySize))
-		if err != nil {
+		body, err := io.ReadAll(io.LimitReader(c.Request.Body, maxWebhookBodySize+1))
+		if err != nil || len(body) > maxWebhookBodySize {
 			slog.Error("[Payment Webhook] failed to read body", "provider", providerKey, "error", err)
 			c.String(http.StatusBadRequest, "failed to read body")
 			return
@@ -88,6 +89,9 @@ func (h *PaymentWebhookHandler) handleNotify(c *gin.Context, providerKey string)
 		rawBody = string(body)
 	}
 
+	if providerKey == payment.TypeWxpay && strings.HasPrefix(strings.TrimSpace(rawBody), "<") {
+		c.Set("wxpayV2", true)
+	}
 	// Extract out_trade_no to look up the order's specific provider instance.
 	// This is needed when multiple instances of the same provider exist (e.g. multiple EasyPay accounts).
 	outTradeNo := extractOutTradeNo(rawBody, providerKey)
@@ -115,7 +119,9 @@ func (h *PaymentWebhookHandler) handleNotify(c *gin.Context, providerKey string)
 			truncatedBody = truncatedBody[:webhookLogTruncateLen] + "...(truncated)"
 		}
 		slog.Error("[Payment Webhook] verify failed", "provider", providerKey, "error", err, "method", c.Request.Method, "bodyLen", len(rawBody))
-		slog.Debug("[Payment Webhook] verify failed body", "provider", providerKey, "rawBody", truncatedBody)
+		if providerKey != payment.TypeWxpay {
+			slog.Debug("[Payment Webhook] verify failed body", "provider", providerKey, "rawBody", truncatedBody)
+		}
 		c.String(http.StatusBadRequest, "verify failed")
 		return
 	}
@@ -161,6 +167,14 @@ func (h *PaymentWebhookHandler) handleNotify(c *gin.Context, providerKey string)
 // This allows looking up the correct provider instance before verification.
 func extractOutTradeNo(rawBody, providerKey string) string {
 	switch providerKey {
+	case payment.TypeWxpay:
+		var order struct {
+			XMLName xml.Name `xml:"xml"`
+			ID      string   `xml:"out_trade_no"`
+		}
+		if strings.HasPrefix(strings.TrimSpace(rawBody), "<") && xml.Unmarshal([]byte(rawBody), &order) == nil {
+			return order.ID
+		}
 	case payment.TypeBEpusdt:
 		var payload struct {
 			OrderID string `json:"order_id"`
@@ -230,6 +244,10 @@ const (
 func writeSuccessResponse(c *gin.Context, providerKey string) {
 	switch providerKey {
 	case payment.TypeWxpay:
+		if c.GetBool("wxpayV2") {
+			c.Data(http.StatusOK, "application/xml; charset=utf-8", []byte("<xml><return_code>SUCCESS</return_code><return_msg>OK</return_msg></xml>"))
+			return
+		}
 		c.JSON(http.StatusOK, wxpaySuccessResponse{Code: wxpaySuccessCode, Message: wxpaySuccessMessage})
 	case payment.TypeStripe, payment.TypeAirwallex:
 		c.String(http.StatusOK, "")

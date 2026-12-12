@@ -175,47 +175,56 @@
       width="wide"
       @close="closeEdit"
     >
-      <form id="announcement-form" @submit.prevent="handleSave" class="space-y-4">
-        <div>
-          <label class="input-label">{{ t('admin.announcements.form.title') }}</label>
-          <input v-model="form.title" type="text" class="input" required />
-        </div>
-
-        <div>
-          <label class="input-label">{{ t('admin.announcements.form.content') }}</label>
-          <textarea v-model="form.content" rows="6" class="input" required></textarea>
-        </div>
-
-        <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <div class="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+        <form id="announcement-form" @submit.prevent="handleSave" class="min-w-0 space-y-4">
           <div>
-            <label class="input-label">{{ t('admin.announcements.form.status') }}</label>
-            <Select v-model="form.status" :options="statusOptions" />
+            <label class="input-label">{{ t('admin.announcements.form.title') }}</label>
+            <input v-model="form.title" type="text" class="input" required />
           </div>
-          <div>
-            <label class="input-label">{{ t('admin.announcements.form.notifyMode') }}</label>
-            <Select v-model="form.notify_mode" :options="notifyModeOptions" />
-            <p class="input-hint">{{ t('admin.announcements.form.notifyModeHint') }}</p>
-          </div>
-        </div>
 
-        <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div>
-            <label class="input-label">{{ t('admin.announcements.form.startsAt') }}</label>
-            <input v-model="form.starts_at_str" type="datetime-local" max="9999-12-31T23:59" class="input" />
-            <p class="input-hint">{{ t('admin.announcements.form.startsAtHint') }}</p>
+            <label for="announcement-content" class="input-label">{{ t('admin.announcements.form.content') }}</label>
+            <textarea id="announcement-content" v-model="form.content" rows="7" class="input" required></textarea>
           </div>
-          <div>
-            <label class="input-label">{{ t('admin.announcements.form.endsAt') }}</label>
-            <input v-model="form.ends_at_str" type="datetime-local" max="9999-12-31T23:59" class="input" />
-            <p class="input-hint">{{ t('admin.announcements.form.endsAtHint') }}</p>
-          </div>
-        </div>
 
-        <AnnouncementTargetingEditor
-          v-model="form.targeting"
-          :groups="subscriptionGroups"
-        />
-      </form>
+          <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div>
+              <label class="input-label">{{ t('admin.announcements.form.status') }}</label>
+              <Select v-model="form.status" :options="statusOptions" />
+            </div>
+            <div>
+              <label class="input-label">{{ t('admin.announcements.form.notifyMode') }}</label>
+              <Select v-model="form.notify_mode" :options="notifyModeOptions" />
+              <p class="input-hint">{{ t('admin.announcements.form.notifyModeHint') }}</p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div>
+              <label class="input-label">{{ t('admin.announcements.form.startsAt') }}</label>
+              <input v-model="form.starts_at_str" type="datetime-local" max="9999-12-31T23:59" class="input" />
+              <p class="input-hint">{{ t('admin.announcements.form.startsAtHint') }}</p>
+            </div>
+            <div>
+              <label class="input-label">{{ t('admin.announcements.form.endsAt') }}</label>
+              <input v-model="form.ends_at_str" type="datetime-local" max="9999-12-31T23:59" class="input" />
+              <p class="input-hint">{{ t('admin.announcements.form.endsAtHint') }}</p>
+            </div>
+          </div>
+
+          <AnnouncementTargetingEditor
+            v-model="form.targeting"
+            :groups="subscriptionGroups"
+          />
+        </form>
+        <aside class="min-w-0">
+          <h4 class="input-label">{{ t('admin.announcements.preview') }}</h4>
+          <div class="overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-dark-700 dark:bg-dark-800">
+            <h5 v-if="form.title" class="border-b border-gray-200 px-4 py-3 text-lg font-semibold text-gray-900 [overflow-wrap:anywhere] dark:border-dark-700 dark:text-white">{{ form.title }}</h5>
+            <AnnouncementContent :content="form.content" class="max-h-[58vh] min-h-32 overflow-auto p-4" />
+          </div>
+        </aside>
+      </div>
 
       <template #footer>
         <div class="flex justify-end gap-3">
@@ -279,6 +288,7 @@ import Icon from '@/components/icons/Icon.vue'
 import AnnouncementTargetingEditor from '@/components/admin/announcements/AnnouncementTargetingEditor.vue'
 import AnnouncementReadStatusDialog from '@/components/admin/announcements/AnnouncementReadStatusDialog.vue'
 import AnnouncementPopup from '@/components/common/AnnouncementPopup.vue'
+import AnnouncementContent from '@/components/common/AnnouncementContent.vue'
 import { hasEmptyUserCondition, onlyTargetsSpecificUsers, targetingUserIds } from '@/utils/announcementTargeting'
 
 const { t } = useI18n()

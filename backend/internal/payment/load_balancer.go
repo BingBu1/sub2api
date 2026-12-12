@@ -138,6 +138,10 @@ func (lb *DefaultLoadBalancer) queryEnabledInstances(
 	var matched []*dbent.PaymentProviderInstance
 	expectedWxpayJSAPIAppID := wxpayJSAPIAppIDFromContext(ctx)
 	for _, inst := range instances {
+		// An empty supported_types is normally a wildcard. Direct checkout requires explicit opt-in.
+		if paymentType == TypeWxpayOfficial && !IsOfficialWechatRoute(inst.ProviderKey, inst.SupportedTypes) {
+			continue
+		}
 		// BEpusdt networks require explicit opt-in, including when none are selected.
 		if inst.ProviderKey == TypeBEpusdt && (strings.TrimSpace(inst.SupportedTypes) == "" || !IsBEpusdtTradeType(paymentType)) {
 			continue
@@ -376,6 +380,10 @@ func (lb *DefaultLoadBalancer) GetInstanceDailyAmount(ctx context.Context, insta
 
 func startOfDay(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
+}
+
+func IsOfficialWechatRoute(providerKey, supportedTypes string) bool {
+	return providerKey == TypeWxpay && strings.TrimSpace(supportedTypes) == TypeWxpayOfficial
 }
 
 // InstanceSupportsType checks if the given supported types string includes the target type.

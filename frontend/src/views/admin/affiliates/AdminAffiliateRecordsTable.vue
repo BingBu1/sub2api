@@ -21,6 +21,9 @@
           >
             {{ t('admin.affiliates.withdraw.button') }}
           </button>
+          <button v-if="props.type !== 'transfers'" type="button" class="btn btn-primary ml-auto" data-test="affiliate-manual-open" @click="manualDialog = true">
+            {{ t(props.type === 'invites' ? 'admin.affiliates.manual.bindTitle' : 'admin.affiliates.manual.rebateTitle') }}
+          </button>
         </div>
       </template>
 
@@ -68,7 +71,12 @@
             <span class="font-mono text-sm text-gray-700 dark:text-gray-300">{{ row.aff_code || '-' }}</span>
           </template>
           <template #cell-order="{ row }">
-            <span v-if="row.order_id == null" class="text-sm text-gray-400 dark:text-dark-500">-</span>
+            <div v-if="row.admin_actor_id" class="max-w-64 space-y-1 text-sm">
+              <span class="badge badge-primary">{{ t('admin.affiliates.manual.source') }}</span>
+              <div class="text-gray-500">{{ t('admin.affiliates.manual.actor', { id: row.admin_actor_id }) }}</div>
+              <p class="break-words whitespace-pre-wrap">{{ row.admin_note }}</p>
+            </div>
+            <span v-else-if="row.order_id == null" class="text-sm text-gray-400 dark:text-dark-500">-</span>
             <div v-else class="space-y-0.5">
               <div class="font-mono text-sm text-gray-900 dark:text-white">#{{ row.order_id }}</div>
               <div class="max-w-56 truncate text-sm text-gray-500 dark:text-dark-400">{{ row.out_trade_no }}</div>
@@ -133,6 +141,8 @@
       </template>
     </TablePageLayout>
 
+    <AffiliateManualDialog v-if="props.type !== 'transfers'" :show="manualDialog" :kind="props.type === 'invites' ? 'bind' : 'rebate'" @close="manualDialog = false" @success="reloadFromFirstPage" />
+
     <AffiliateOfflineWithdrawDialog
       v-if="props.type === 'transfers'"
       :show="withdrawDialog"
@@ -179,6 +189,7 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import OrderStatusBadge from '@/components/payment/OrderStatusBadge.vue'
 import AffiliateOfflineWithdrawDialog from './AffiliateOfflineWithdrawDialog.vue'
+import AffiliateManualDialog from './AffiliateManualDialog.vue'
 import type { Column } from '@/components/common/types'
 import { useAppStore } from '@/stores/app'
 import { affiliatesAPI, type AffiliateInviteRecord, type AffiliateRebateRecord, type AffiliateTransferRecord, type AffiliateUserOverview, type ListAffiliateRecordsParams } from '@/api/admin/affiliates'
@@ -197,6 +208,7 @@ const { t } = useI18n()
 const appStore = useAppStore()
 const loading = ref(false)
 const records = ref<AffiliateRecord[]>([])
+const manualDialog = ref(false)
 const filters = reactive({ search: '', start_at: '', end_at: '' })
 const pagination = reactive({ page: 1, page_size: 20, total: 0 })
 const overviewDialog = ref(false)

@@ -397,6 +397,12 @@ func (s *PaymentService) selectCreateOrderInstance(ctx context.Context, req Crea
 }
 
 func (s *PaymentService) prepareCreateOrderSelectionContext(ctx context.Context, req CreateOrderRequest) (context.Context, error) {
+	if req.PaymentType == payment.TypeWxpayOfficial {
+		if req.IsMobile || req.IsWeChatBrowser || strings.TrimSpace(req.OpenID) != "" {
+			return nil, infraerrors.BadRequest("PAYMENT_METHOD_UNAVAILABLE", "official QR checkout requires a desktop browser")
+		}
+		return ctx, nil
+	}
 	if !requestNeedsWeChatJSAPICompatibility(req) {
 		return ctx, nil
 	}

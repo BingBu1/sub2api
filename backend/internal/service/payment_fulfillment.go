@@ -138,12 +138,12 @@ func (s *PaymentService) confirmPayment(ctx context.Context, oid int64, tradeNo 
 		return fmt.Errorf("invalid paid amount from provider: %v", paid)
 	}
 	amountMatches := math.Abs(paid-o.PayAmount) <= paymentAmountToleranceForCurrency(PaymentOrderCurrency(o))
-	if pk == payment.TypeBEpusdt {
+	if pk == payment.TypeBEpusdt || (pk == payment.TypeWxpay && o.PaymentType == payment.TypeWxpayOfficial) {
 		currency := PaymentOrderCurrency(o)
 		paidMinor, paidErr := payment.AmountToMinorUnit(strconv.FormatFloat(paid, 'f', -1, 64), currency)
 		expectedMinor, expectedErr := payment.AmountToMinorUnit(strconv.FormatFloat(o.PayAmount, 'f', -1, 64), currency)
 		amountMatches = paidErr == nil && expectedErr == nil && paidMinor == expectedMinor
-		if o.PaymentTradeNo != "" && o.PaymentTradeNo != tradeNo {
+		if pk == payment.TypeBEpusdt && o.PaymentTradeNo != "" && o.PaymentTradeNo != tradeNo {
 			return fmt.Errorf("bepusdt transaction ID mismatch")
 		}
 	}

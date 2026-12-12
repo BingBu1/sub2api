@@ -53,6 +53,8 @@ export interface AffiliateInviteRecord {
  * was deleted.
  */
 export interface AffiliateRebateRecord {
+  admin_actor_id?: number | null
+  admin_note?: string
   order_id: number | null
   out_trade_no: string
   inviter_id: number
@@ -269,7 +271,20 @@ export async function withdrawUserQuota(
   }
 }
 
+export interface AffiliateManualRequest {
+  inviter_id: number
+  invitee_id: number
+  amount: number
+  note: string
+}
+
+export async function applyManualOperation(kind: 'bind' | 'rebate', payload: AffiliateManualRequest, key: string) {
+  const response = await apiClient.post(`/admin/affiliates/${kind === 'bind' ? 'invites' : 'rebates'}`, payload, { headers: { 'Idempotency-Key': key } })
+  return { result: response.data, replayed: response.headers?.['x-idempotency-replayed'] === 'true' }
+}
+
 export const affiliatesAPI = {
+  applyManualOperation,
   listUsers,
   lookupUsers,
   updateUserSettings,
