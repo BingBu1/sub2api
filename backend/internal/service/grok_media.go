@@ -335,7 +335,13 @@ func (s *OpenAIGatewayService) ResolveGrokMediaVideoRequestAccount(
 	if cacheKey == "" {
 		return 0, fmt.Errorf("grok video request binding is invalid")
 	}
-	return s.cache.GetSessionAccountID(ctx, derefGroupID(groupID), cacheKey)
+	id, err := s.cache.GetSessionAccountID(ctx, derefGroupID(groupID), cacheKey)
+	if err != nil || id <= 0 {
+		if hold, e := s.seedanceHold(ctx, requestID, userID, apiKeyID); e == nil && hold != nil && hold.Pending.SeedanceGroup == derefGroupID(groupID) {
+			return hold.AccountID, nil
+		}
+	}
+	return id, err
 }
 
 // SelectGrokMediaVideoRequestAccount only admits the already authenticated
@@ -378,6 +384,11 @@ func (s *OpenAIGatewayService) SelectMediaVideoRequestAccount(
 // first observes a completed video URL. Status may omit model/duration; we fall
 // back to this snapshot, then defaults.
 type GrokVideoPendingBilling struct {
+	SeedanceHoldID string  `json:"seedance_hold_id,omitempty"`
+	SeedanceRate   float64 `json:"seedance_rate,omitempty"`
+	SeedanceGroup  int64   `json:"seedance_group,omitempty"`
+	SeedanceArk    bool    `json:"seedance_ark,omitempty"`
+
 	SeedanceVideosTariff *SeedanceVideosTariff              `json:"seedance_videos_tariff,omitempty"`
 	BillingCurrencies    map[string]PlatformBillingCurrency `json:"billing_currencies,omitempty"`
 	// H3 prices requested seconds at submission; later edits cannot reprice a task.
@@ -490,6 +501,11 @@ func (s *OpenAIGatewayService) LoadGrokVideoPendingBilling(
 	requestID string,
 	userID, apiKeyID int64,
 ) (*GrokVideoPendingBilling, error) {
+	if hold, err := s.seedanceHold(ctx, requestID, userID, apiKeyID); err != nil {
+		return nil, err
+	} else if hold != nil {
+		return &hold.Pending, restoreBillingCurrencySnapshot(ctx, hold.Pending.BillingCurrencies)
+	}
 	if s == nil || s.cache == nil {
 		return nil, fmt.Errorf("grok video pending billing cache is unavailable")
 	}

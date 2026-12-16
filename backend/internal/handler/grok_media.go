@@ -196,32 +196,43 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 		defer userReleaseFunc()
 	}
 
-	if err := h.billingCacheService.CheckBillingEligibility(c.Request.Context(), apiKey.User, apiKey, apiKey.Group, subscription, service.QuotaPlatform(c.Request.Context(), apiKey)); err != nil {
-		reqLog.Info("grok_media.billing_eligibility_check_failed", zap.Error(err))
-		status, code, message, retryAfter := billingErrorDetails(err)
-		if retryAfter > 0 {
-			c.Header("Retry-After", strconv.Itoa(retryAfter))
+	if !(endpoint.IsSeedance() && endpoint.IsVideoLookupRequest()) {
+		if err := h.billingCacheService.CheckBillingEligibility(c.Request.Context(), apiKey.User, apiKey, apiKey.Group, subscription, service.QuotaPlatform(c.Request.Context(), apiKey)); err != nil {
+			reqLog.Info("grok_media.billing_eligibility_check_failed", zap.Error(err))
+			status, code, message, retryAfter := billingErrorDetails(err)
+			if retryAfter > 0 {
+				c.Header("Retry-After", strconv.Itoa(retryAfter))
+			}
+			h.errorResponse(c, status, code, message)
+			return
 		}
-		h.errorResponse(c, status, code, message)
-		return
 	}
-
-	// 余额模式在途预留（与计费同口径估算；计费任务扣减余额缓存后才释放）。
-	if endpoint.IsSeedance() && endpoint.IsGenerationRequest() {
-		c.Request = c.Request.WithContext(service.WithSeedanceBillingCurrency(c.Request.Context()))
-	}
-	inflightEstimate := grokMediaInflightEstimate(endpoint, routingModel, requestInfo, body)
-	inflightEstimate.MiniMaxH3BaseCost = miniMaxH3BaseCost
-	inflightDone, inflightErr := reserveInflightBalance(c, h.billingCacheService, h.gatewayService, apiKey, subscription, inflightEstimate)
-	if inflightErr != nil {
-		status, code, message, retryAfter := billingErrorDetails(inflightErr)
-		if retryAfter > 0 {
-			c.Header("Retry-After", strconv.Itoa(retryAfter))
+	// Seedance reserves after account selection. Keep currency snapshots for both
+	// the durable path and legacy tasks, without a second HTTP-scoped hold.
+	if endpoint.IsSeedance() {
+		ctx := service.WithRequestPricingSnapshot(c.Request.Context())
+		if endpoint.IsGenerationRequest() {
+			ctx = service.WithSeedanceBillingCurrency(ctx)
 		}
-		h.errorResponse(c, status, code, message)
-		return
+		if err := h.gatewayService.RequireBillingCurrency(ctx, apiKey); err != nil {
+			h.errorResponse(c, http.StatusServiceUnavailable, "billing_unavailable", "Video billing policy unavailable")
+			return
+		}
+		c.Request = c.Request.WithContext(ctx)
+	} else {
+		inflightEstimate := grokMediaInflightEstimate(endpoint, routingModel, requestInfo, body)
+		inflightEstimate.MiniMaxH3BaseCost = miniMaxH3BaseCost
+		inflightDone, inflightErr := reserveInflightBalance(c, h.billingCacheService, h.gatewayService, apiKey, subscription, inflightEstimate)
+		if inflightErr != nil {
+			status, code, message, retryAfter := billingErrorDetails(inflightErr)
+			if retryAfter > 0 {
+				c.Header("Retry-After", strconv.Itoa(retryAfter))
+			}
+			h.errorResponse(c, status, code, message)
+			return
+		}
+		defer inflightDone()
 	}
-	defer inflightDone()
 
 	sessionSeed := body
 	if len(sessionSeed) == 0 && strings.TrimSpace(requestID) != "" {
@@ -435,6 +446,7 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 					}
 					requestCtx = service.WithSeedanceVideosTariff(requestCtx, pending.SeedanceVideosTariff)
 				}
+				requestCtx = service.WithSeedanceAdmission(requestCtx, apiKey, h.apiKeyService, subscription != nil)
 				return h.gatewayService.ForwardSeedance(requestCtx, c, account, endpoint, requestID, body)
 			}
 			if endpoint.IsMiniMaxH3() {
@@ -541,6 +553,9 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 					zap.Error(err),
 				)
 			}
+			if result.SeedanceHoldID != "" {
+				return
+			} // Durable snapshot already bound before the create response.
 			// Defer billing until status polling observes video.url. Persist create-time
 			// model/duration/resolution so status can still price if upstream omits them.
 			// Retry once: missing pending causes silent underpricing (status omits resolution).
@@ -580,7 +595,13 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 				recordGrokMediaUsage(c, h, reqLog, apiKey, subject, subscription, account, billResult, billResult.Model, body, requestID)
 			}
 		} else if endpoint == service.SeedanceEndpointStatus || endpoint == service.SeedanceVideosEndpointStatus || endpoint == service.SeedanceVideosEndpointContent {
-			if billResult := prepareSeedanceCompletionBilling(requestCtx, h, apiKey, subject, requestID, result); billResult != nil {
+			if handled, heldResult, holdErr := h.gatewayService.PrepareHeldSeedance(requestCtx, requestID, apiKey, h.apiKeyService, account, result); handled {
+				if holdErr != nil {
+					reqLog.Error("Seedance settlement pending", zap.Error(holdErr))
+				} else if heldResult != nil {
+					recordGrokMediaUsage(c, h, reqLog, apiKey, subject, nil, account, heldResult, heldResult.Model, body, requestID)
+				}
+			} else if billResult := prepareSeedanceCompletionBilling(requestCtx, h, apiKey, subject, requestID, result); billResult != nil {
 				recordGrokMediaUsage(c, h, reqLog, apiKey, subject, subscription, account, billResult, billResult.Model, body, requestID)
 			}
 		} else if endpoint == service.GrokMediaEndpointVideoStatus || endpoint == service.GrokMediaEndpointVideoContent {

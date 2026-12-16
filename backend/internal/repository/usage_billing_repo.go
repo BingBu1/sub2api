@@ -178,7 +178,13 @@ func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, t
 		}
 	}
 
-	if cmd.BalanceCost > 0 {
+	if cmd.SeedanceHoldID != "" {
+		balance, err := finishSeedance(ctx, tx, cmd.SeedanceHoldID, cmd.UserID, cmd)
+		if err != nil {
+			return err
+		}
+		result.NewBalance = &balance
+	} else if cmd.BalanceCost > 0 {
 		newBalance, sufficient, err := deductUsageBillingBalance(ctx, tx, cmd.UserID, cmd.BalanceCost)
 		if err != nil {
 			return err

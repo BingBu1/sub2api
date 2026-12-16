@@ -462,6 +462,13 @@ func (s *OpenAIGatewayService) forwardSeedanceVideos(ctx context.Context, c *gin
 		}
 		result.UpstreamEndpoint = "/api/v3/contents/generations/tasks"
 	}
+	var hold *SeedanceHold
+	if create {
+		hold, err = s.reserveSeedance(ctx, c, account, body, nativeArk, result)
+		if err != nil {
+			return nil, err
+		}
+	}
 	started := time.Now()
 	resp, err := s.seedanceVideosRequest(ctx, account, method, target, body)
 	if err != nil {
@@ -473,6 +480,7 @@ func (s *OpenAIGatewayService) forwardSeedanceVideos(ctx context.Context, c *gin
 		return nil, err
 	}
 	if resp.StatusCode >= 300 {
+		s.rejectSeedance(ctx, hold, resp.StatusCode)
 		writeGrokMediaResponse(c, resp, responseBody, s.responseHeaderFilter)
 		return nil, fmt.Errorf("Seedance Videos upstream status %d", resp.StatusCode)
 	}
@@ -486,6 +494,19 @@ func (s *OpenAIGatewayService) forwardSeedanceVideos(ctx context.Context, c *gin
 	result.ResponseHeaders = resp.Header.Clone()
 	result.ResponseID = SeedanceTaskKey(responseID)
 	status := gjson.GetBytes(responseBody, "status").String()
+	result.SeedanceStatus = status
+	if gjson.GetBytes(responseBody, "usage.total_tokens").Int() > 0 || gjson.GetBytes(responseBody, "usage.completion_tokens").Int() > 0 {
+		switch status {
+		case "failed", "expired", "canceled", "cancelled":
+			result.SeedanceStatus = "usage_disputed"
+		}
+	}
+	if hold != nil {
+		if err = s.bindSeedance(ctx, hold, result.ResponseID); err != nil {
+			return nil, err
+		}
+		result.SeedanceHoldID = hold.ID
+	}
 	if videosViaArk {
 		// Ark creation returns an ID; keep the downstream Videos contract.
 		responseBody, _ = json.Marshal(map[string]any{"id": responseID, "object": "video", "status": "queued", "model": videosInfo.Model, "seconds": videosInfo.DurationSeconds})
