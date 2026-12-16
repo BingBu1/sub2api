@@ -62,7 +62,9 @@
           {{ t('studio.removeFailed') }}
         </button>
       </div>
-      <p class="text-xs text-gray-500">{{ turn.model }} · {{ t(`studio.${turn.status}`) }}</p>
+      <p class="text-xs text-gray-500">{{ turn.model }} · {{ t(`studio.${turn.submissionState || turn.status}`) }}</p>
+      <p v-if="turn.task?.startsWith('studio-')" class="break-all text-xs text-gray-500">{{ t('studio.submissionID') }} {{ turn.task }}</p>
+      <p v-if="turn.released" class="text-sm text-red-600">{{ t('studio.released') }}</p>
       <p v-if="turn.error" class="break-words text-sm text-red-600">{{ turn.error }}</p>
       <div v-if="turn.references?.length" class="flex items-center gap-2 text-xs">
         <span>{{ t('studio.usedReferences') }}</span>
@@ -274,7 +276,7 @@ import { list } from '@/api/keys'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import type { ApiKey } from '@/types'
 import { readItems, removeItems, saveItem, safeRemote, type Mode, type Turn } from './storage'
-import { checkImage, checkVideo, generateImage, isGrokVideo, isSeedance, isSeedreamImage, isSeedreamReference, listModels, loadVideo, submitSeedreamImage, submitVideo, uploadedImage } from './gateway'
+import { checkImage, checkVideo, generateImage, isGrokVideo, isSeedance, isSeedreamImage, isSeedreamReference, listModels, loadVideo, submitSeedreamImage, submitVideo, uploadedImage, videoReference } from './gateway'
 const props = defineProps<{ owner: number; mode: Mode }>()
 const route = useRoute(),
   { t } = useI18n()
@@ -472,7 +474,10 @@ onMounted(async () => {
       thread.value
     loaded.value = true
     for (const turn of turns.value) {
-      if (turn.status === 'sending') {
+      if (turn.status === 'sending' && turn.task?.startsWith('studio-')) {
+        turn.status = 'pending'
+        turn.submissionState = 'unconfirmed'
+      } else if (turn.status === 'sending') {
         turn.status = 'failed'
         turn.error = t('studio.interrupted')
       }
@@ -528,7 +533,7 @@ async function attachFiles(files?: ArrayLike<File>) {
   attaching.value = true
   error.value = ''
   try {
-    const imported = await Promise.all(selected.map(uploadedImage))
+    const imported = await Promise.all(selected.map(video && seedance.value ? videoReference : uploadedImage))
     if (!stillActive()) return
     if (video) {
       references.value = imported
@@ -582,6 +587,7 @@ async function send() {
     model: modelId,
     prompt: text,
     ...(seedreamImage.value && previous ? { references: typeof previous === 'string' ? [previous] : [...previous] } : {}),
+    ...(props.mode === 'video' && isSeedance(modelId) ? { task: `studio-${id}` } : {}),
     status: 'sending'
   })
   const turn = turns.value[turns.value.length - 1]
@@ -613,8 +619,10 @@ async function send() {
         modelId,
         context ? `${context}\n${text}` : text,
         lifetime.signal,
-        videoControls.value ? videoOptions : undefined
+        videoControls.value ? videoOptions : undefined,
+        id
       )
+      if (turn.task?.startsWith('studio-')) turn.submissionState = 'submitting'
       turn.status = 'pending'
     }
     prompt.value = ''
@@ -623,8 +631,16 @@ async function send() {
     referenceSeconds.value = ''
   } catch (e) {
     if (!lifetime.signal.aborted) {
-      turn.status = 'failed'
-      turn.error = message(e)
+      const status = (e as { status?: number })?.status
+      if (turn.task?.startsWith('studio-') && (!status || status === 408 || status >= 500)) {
+        turn.status = 'pending'
+        turn.submissionState = 'unconfirmed'
+        prompt.value = ''
+      } else {
+        turn.status = 'failed'
+        turn.task = undefined
+        turn.error = message(e)
+      }
     }
   } finally {
     if (!lifetime.signal.aborted) await save(turn)
@@ -647,12 +663,18 @@ async function poll(turn: Turn) {
     const update = turn.imageTask
       ? await checkImage(selected.key, turn.imageTask, lifetime.signal)
       : await checkVideo(selected.key, turn, lifetime.signal)
+    const local = turn.task?.startsWith('studio-')
+    const prior = turn.submissionState
     Object.assign(turn, { error: undefined }, update)
-    if (update.status !== 'pending') await save(turn)
+    if (update.status !== 'pending' || (local && prior !== turn.submissionState)) await save(turn)
   } catch (e) {
     if (!lifetime.signal.aborted) {
       const status = (e as { status?: number } | null)?.status
-      if (props.mode === 'image' && status === 404) {
+      if (turn.task?.startsWith('studio-') && (!status || status >= 500 || status === 404)) {
+        turn.submissionState = 'unconfirmed'
+        turn.error = status === 404 ? t('studio.localMissing') : undefined
+        await save(turn)
+      } else if (props.mode === 'image' && status === 404) {
         turn.status = 'failed'
         turn.error = t('studio.imageTaskMissing')
         await save(turn)

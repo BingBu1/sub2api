@@ -128,3 +128,17 @@ describe('studio gateway', () => {
     expect(fetch.mock.calls[0][1].headers).toBeUndefined()
   })
 })
+
+it('follows the local ID through uncertain submission without a second create', async () => {
+  const id = 'ca40a573-31b6-44aa-ab27-36257afe9da7'
+  const task = `studio-${id}`
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ id: task }, { status: 202 }))
+    .mockResolvedValueOnce(Response.json({ status: 'unconfirmed' }))
+    .mockResolvedValueOnce(Response.json({ status: 'accepted', provider_task: 'cgt-123' }))
+  vi.stubGlobal('fetch', fetch)
+  expect(await submitVideo('test-only', turn.model, 'test', signal, {}, id)).toBe(task)
+  expect(fetch.mock.calls[0][1].headers.get('X-Studio-Submission')).toBe(id)
+  expect(await checkVideo('test-only', { ...turn, task }, signal)).toMatchObject({ status: 'pending', submissionState: 'unconfirmed' })
+  expect(await checkVideo('test-only', { ...turn, task }, signal)).toMatchObject({ status: 'pending', task: 'cgt-123' })
+  expect(fetch.mock.calls.map(([, options]) => options.method)).toEqual(['POST', 'GET', 'GET'])
+})

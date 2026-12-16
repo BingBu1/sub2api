@@ -9,6 +9,8 @@ export interface Turn {
   image?: string
   images?: string[]
   task?: string
+  submissionState?: 'submitting' | 'unconfirmed'
+  released?: boolean
   references?: string[]
   imageTask?: string
   remoteVideo?: string
