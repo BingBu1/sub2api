@@ -384,11 +384,12 @@ func (s *OpenAIGatewayService) SelectMediaVideoRequestAccount(
 // first observes a completed video URL. Status may omit model/duration; we fall
 // back to this snapshot, then defaults.
 type GrokVideoPendingBilling struct {
-	Submission     string  `json:"submission,omitempty"`
-	SeedanceHoldID string  `json:"seedance_hold_id,omitempty"`
-	SeedanceRate   float64 `json:"seedance_rate,omitempty"`
-	SeedanceGroup  int64   `json:"seedance_group,omitempty"`
-	SeedanceArk    bool    `json:"seedance_ark,omitempty"`
+	TempFrameIDs   []string `json:"temporary_frames,omitempty"`
+	Submission     string   `json:"submission,omitempty"`
+	SeedanceHoldID string   `json:"seedance_hold_id,omitempty"`
+	SeedanceRate   float64  `json:"seedance_rate,omitempty"`
+	SeedanceGroup  int64    `json:"seedance_group,omitempty"`
+	SeedanceArk    bool     `json:"seedance_ark,omitempty"`
 
 	SeedanceVideosTariff *SeedanceVideosTariff              `json:"seedance_videos_tariff,omitempty"`
 	BillingCurrencies    map[string]PlatformBillingCurrency `json:"billing_currencies,omitempty"`

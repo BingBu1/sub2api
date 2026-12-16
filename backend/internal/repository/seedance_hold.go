@@ -125,3 +125,22 @@ func (r *usageBillingRepository) TransitionSubmission(ctx context.Context, id, f
 	n, err := res.RowsAffected()
 	return n == 1, err
 }
+
+func (r *usageBillingRepository) TrackSeedanceFrames(ctx context.Context, id string, frames []string) error {
+	payload, err := json.Marshal(frames)
+	if err != nil {
+		return err
+	}
+	res, err := r.db.ExecContext(ctx, `UPDATE seedance_holds SET snapshot=jsonb_set(snapshot,'{temporary_frames}',$2::jsonb) WHERE id=$1 AND state='submitting'`, id, string(payload))
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return errors.New("frame tracking hold unavailable")
+	}
+	return nil
+}

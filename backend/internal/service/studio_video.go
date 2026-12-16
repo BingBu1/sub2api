@@ -111,6 +111,16 @@ func (s *OpenAIGatewayService) sendStudioVideo(h *SeedanceHold, a *Account, targ
 		stage = "unsent"
 		return
 	}
+	body, ids, err := s.stageSeedanceFrames(ctx, a, target, body, h)
+	if err != nil {
+		stage = "unsent"
+		return
+	}
+	defer func() {
+		if stage == "unsent" {
+			s.removeSeedanceImages(a, target, ids)
+		}
+	}()
 	resp, err := s.seedanceVideosRequest(context.WithValue(ctx, studioRequestKey{}, h.ID), a, http.MethodPost, target, body)
 	if err != nil {
 		var n *net.OpError
