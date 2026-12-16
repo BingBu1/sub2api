@@ -475,6 +475,16 @@ func (s *OpenAIGatewayService) forwardSeedanceVideos(ctx context.Context, c *gin
 	if hold != nil && hold.Pending.Submission == "queued" {
 		return s.launchStudioVideo(ctx, c, hold, account, target, body, result)
 	}
+	var frames []string
+	if create && nativeArk {
+		body, frames, err = s.stageSeedanceFrames(ctx, account, target, body, hold)
+		if err != nil {
+			admission, _ := ctx.Value(seedanceAdmissionKey{}).(seedanceAdmission)
+			s.releaseSeedance(ctx, hold, admission.keys)
+			c.JSON(422, gin.H{"error": gin.H{"type": "reference_image_error", "message": "首帧图片上传或审核未通过，请检查素材或使用已通过审核的素材编号。"}})
+			return nil, err
+		}
+	}
 	started := time.Now()
 	resp, err := s.seedanceVideosRequest(ctx, account, method, target, body)
 	if err != nil {
@@ -487,6 +497,10 @@ func (s *OpenAIGatewayService) forwardSeedanceVideos(ctx context.Context, c *gin
 	}
 	if resp.StatusCode >= 300 {
 		s.rejectSeedance(ctx, hold, resp.StatusCode)
+		switch resp.StatusCode {
+		case 400, 401, 403, 404, 413, 415, 422, 429:
+			s.removeSeedanceImages(account, target, frames)
+		}
 		writeGrokMediaResponse(c, resp, responseBody, s.responseHeaderFilter)
 		return nil, fmt.Errorf("Seedance Videos upstream status %d", resp.StatusCode)
 	}

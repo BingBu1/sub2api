@@ -29,6 +29,12 @@ func (s *OpenAIGatewayService) heldSeedanceResult(ctx context.Context, h *Seedan
 	if a.ID != h.AccountID || key.ID != h.KeyID || key.UserID != h.UserID || key.Group == nil || key.Group.ID != p.SeedanceGroup || result.ResponseID != h.Task {
 		return nil, errors.New("Seedance hold identity mismatch")
 	}
+	if len(p.TempFrameIDs) > 0 {
+		switch result.SeedanceStatus {
+		case "failed", "cancelled", "canceled", "expired", "completed", "succeeded":
+			go s.removeSeedanceImages(a, a.GetCredential("base_url"), p.TempFrameIDs)
+		}
+	}
 	switch result.SeedanceStatus {
 	case "failed", "cancelled", "canceled", "expired":
 		if result.Usage.OutputTokens == 0 {
