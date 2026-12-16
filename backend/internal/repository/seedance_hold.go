@@ -113,3 +113,15 @@ func (r *usageBillingRepository) DueSeedance(ctx context.Context) (*service.Seed
  WHERE id=(SELECT id FROM seedance_holds WHERE state IN ('pending','submitting') AND next_check<=now() ORDER BY next_check LIMIT 1 FOR UPDATE SKIP LOCKED)
  RETURNING id,user_id,api_key_id,account_id,coalesce(task_id,''),amount,snapshot,state`))
 }
+
+func (r *usageBillingRepository) StudioSubmission(ctx context.Context, id string, user, key int64) (*service.SeedanceHold, error) {
+	return scanSeedance(r.db.QueryRowContext(ctx, `SELECT id,user_id,api_key_id,account_id,coalesce(task_id,''),amount,snapshot,state FROM seedance_holds WHERE id=$1 AND user_id=$2 AND api_key_id=$3`, id, user, key))
+}
+func (r *usageBillingRepository) TransitionSubmission(ctx context.Context, id, from, to string) (bool, error) {
+	res, err := r.db.ExecContext(ctx, `UPDATE seedance_holds SET snapshot=jsonb_set(snapshot,'{submission}',to_jsonb($3::text)),updated_at=now(),next_check=now()+CASE WHEN $3='sending' THEN interval '6 minutes' ELSE interval '2 minutes' END WHERE id=$1 AND state='submitting' AND snapshot->>'submission'=$2`, id, from, to)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}

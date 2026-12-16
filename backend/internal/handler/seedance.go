@@ -39,6 +39,26 @@ func (h *OpenAIGatewayHandler) SeedanceTasks(c *gin.Context) {
 			endpoint = service.SeedanceVideosEndpointContent
 		}
 	}
+	local := c.Param("task_id")
+	if endpoint == service.SeedanceEndpointCreate && c.GetHeader("X-Studio-Submission") != "" {
+		local = service.StudioVideoPrefix + c.GetHeader("X-Studio-Submission")
+	}
+	if (endpoint == service.SeedanceEndpointStatus || endpoint == service.SeedanceEndpointCreate) && strings.HasPrefix(local, service.StudioVideoPrefix) {
+		c.Header("Cache-Control", "private, no-store")
+		hold, err := h.gatewayService.StudioVideo(c.Request.Context(), local, key)
+		if err != nil {
+			h.errorResponse(c, 503, "billing_unavailable", "Video submission lookup unavailable")
+			return
+		}
+		if hold != nil {
+			c.JSON(200, gin.H{"id": local, "status": hold.StudioStatus(), "provider_task": strings.TrimPrefix(hold.Task, "seedance:")})
+			return
+		}
+		if endpoint == service.SeedanceEndpointStatus {
+			h.errorResponse(c, 404, "not_found_error", "Video submission not found")
+			return
+		}
+	}
 	h.handleGrokMedia(c, endpoint, taskID)
 }
 

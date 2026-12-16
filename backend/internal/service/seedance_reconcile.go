@@ -97,6 +97,10 @@ func (s *OpenAIGatewayService) reconcileSeedance(ctx context.Context, h *Seedanc
 			slog.Error("Seedance reconciliation interrupted", "hold", h.ID)
 		}
 	}()
+	if h.Task == "" && h.Pending.Submission != "" {
+		s.recoverStudioSubmission(ctx, h, keys)
+		return
+	}
 	if h.Task == "" {
 		slog.Error("Seedance creation outcome unknown; verify upstream before releasing", "hold", h.ID, "account", h.AccountID)
 		return

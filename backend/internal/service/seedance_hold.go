@@ -164,6 +164,19 @@ func (s *OpenAIGatewayService) reserveSeedance(ctx context.Context, c *gin.Conte
 	}
 	h := &SeedanceHold{ID: uuid.NewString(), UserID: key.User.ID, KeyID: key.ID, AccountID: a.ID, Amount: math.Ceil(cost.ActualCost*1e8) / 1e8}
 	h.Pending = GrokVideoPendingBilling{SeedanceHoldID: h.ID, SeedanceRate: rate, SeedanceGroup: key.Group.ID, SeedanceArk: ark, SeedanceVideosTariff: result.SeedanceVideosTariff, Model: result.Model, BillingModel: result.BillingModel, UpstreamModel: result.UpstreamModel, CreatedAt: GrokVideoPendingCreatedAtNow(), BillingCurrencies: exportBillingCurrencySnapshot(ctx)}
+	if id := c.GetHeader("X-Studio-Submission"); id != "" && c.Request.Method == "POST" && strings.HasSuffix(c.Request.URL.Path, "/contents/generations/tasks") {
+		parsed, parseErr := uuid.Parse(id)
+		if parseErr != nil || parsed.String() != id || parsed.Version() != 4 || len(body) > 4<<20 {
+			c.JSON(400, gin.H{"error": gin.H{"message": "Invalid submission ID or video request larger than 4 MiB"}})
+			return nil, errors.New("invalid studio submission")
+		}
+		if _, ok := store.(StudioSubmissionStore); !ok {
+			return nil, errors.New("missing studio video store")
+		}
+		h.ID = id
+		h.Pending.SeedanceHoldID = id
+		h.Pending.Submission = "queued"
+	}
 	if err = store.ReserveSeedance(ctx, h); err != nil {
 		if errors.Is(err, ErrInsufficientBalance) {
 			c.JSON(403, gin.H{"error": gin.H{"type": "insufficient_balance", "message": fmt.Sprintf("Insufficient balance; video requires a temporary hold of %.2f", math.Ceil(h.Amount*100)/100)}})

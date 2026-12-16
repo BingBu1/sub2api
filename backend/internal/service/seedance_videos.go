@@ -308,6 +308,9 @@ func (s *OpenAIGatewayService) seedanceVideosRequest(ctx context.Context, accoun
 		return nil, err
 	}
 	account.ApplyHeaderOverrides(req.Header)
+	if id, ok := ctx.Value(studioRequestKey{}).(string); ok {
+		req.Header.Set("X-Request-ID", id)
+	}
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
@@ -468,6 +471,9 @@ func (s *OpenAIGatewayService) forwardSeedanceVideos(ctx context.Context, c *gin
 		if err != nil {
 			return nil, err
 		}
+	}
+	if hold != nil && hold.Pending.Submission == "queued" {
+		return s.launchStudioVideo(ctx, c, hold, account, target, body, result)
 	}
 	started := time.Now()
 	resp, err := s.seedanceVideosRequest(ctx, account, method, target, body)

@@ -1,7 +1,8 @@
 import { asDataURL, safeImage, safeRemote, type Turn } from './storage'
 
-export async function gateway(path: string, key: string, signal: AbortSignal, body?: FormData | object) {
+export async function gateway(path: string, key: string, signal: AbortSignal, body?: FormData | object, submission?: string) {
   const headers = new Headers({ Authorization: `Bearer ${key}` })
+  if (submission) headers.set('X-Studio-Submission', submission)
   let payload: BodyInit | undefined
   if (body instanceof FormData) payload = body
   else if (body) {
@@ -199,7 +200,7 @@ export interface VideoOptions {
 }
 
 export async function submitVideo(
-  key: string, model: string, prompt: string, signal: AbortSignal, options: VideoOptions = {}
+  key: string, model: string, prompt: string, signal: AbortSignal, options: VideoOptions = {}, submission?: string
 ) {
   if (options.firstFrame && !safeImage(options.firstFrame)) throw new Error('Invalid image URL')
   if (options.referenceVideo && !safeRemote(options.referenceVideo)) throw new Error('Invalid video URL')
@@ -222,7 +223,7 @@ export async function submitVideo(
           ...(options.firstFrame ? { image: { url: options.firstFrame } } : {})
         }
       : { model, prompt }
-  const result = await (await gateway(videoBase(model), key, signal, body)).json()
+  const result = await (await gateway(videoBase(model), key, signal, body, isSeedance(model) ? submission : undefined)).json()
   const id =
     result.request_id ||
     result.id ||
@@ -240,6 +241,13 @@ function taskPath(turn: Turn) {
 export async function checkVideo(key: string, turn: Turn, signal: AbortSignal) {
   const result = await (await gateway(taskPath(turn), key, signal)).json()
   const status = String(result.status || result.data?.status || '').toLowerCase()
+  if (turn.task?.startsWith('studio-')) {
+    if (status === 'accepted' && typeof result.provider_task === 'string' && /^[a-zA-Z0-9_.:-]+$/.test(result.provider_task) && !['.', '..'].includes(result.provider_task)) {
+      return { status: 'pending' as const, task: result.provider_task, submissionState: undefined }
+    }
+    if (status === 'failed') return { status: 'failed' as const, submissionState: undefined, released: true }
+    return { status: 'pending' as const, submissionState: status === 'submitting' ? 'submitting' as const : 'unconfirmed' as const }
+  }
   const url = result.content?.video_url || result.video?.url || result.video_url
   if (['succeeded', 'completed', 'done', 'success'].includes(status))
     return { status: 'ready' as const, remoteVideo: safeRemote(url) ? url : undefined }
@@ -262,6 +270,35 @@ export async function loadVideo(key: string, turn: Turn, signal: AbortSignal) {
     extension: blob.type.includes('webm') ? 'webm' : blob.type.includes('quicktime') ? 'mov' : 'mp4'
   }
 }
+// Allow room for base64 encoding inside a 2 MiB JSON upload. Never alter the source file.
+export async function videoReference(file: Blob): Promise<string> {
+  const limit = 1500 * 1024
+  if (file.size <= limit) return uploadedImage(file)
+  if (file.size > 12 * 1024 * 1024 || !/^image\/(png|jpeg|webp|gif)$/.test(file.type)) throw new Error('imageFile')
+  const img = new Image()
+  const url = URL.createObjectURL(file)
+  try {
+    img.src = url
+    await img.decode()
+    const canvas = document.createElement('canvas')
+    const ctx = canvas.getContext('2d')
+    if (!ctx || !img.naturalWidth || !img.naturalHeight) throw new Error('imageFile')
+    for (const edge of [2560, 1920, 1536, 1280]) {
+      const scale = Math.min(1, edge / Math.max(img.naturalWidth, img.naturalHeight))
+      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale))
+      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale))
+      ctx.fillStyle = '#fff'
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+      for (const quality of [0.92, 0.82, 0.72]) {
+        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality))
+        if (blob && blob.size <= limit) return asDataURL(blob)
+      }
+    }
+    throw new Error('imageFile')
+  } finally { URL.revokeObjectURL(url) }
+}
+
 export async function uploadedImage(file: Blob) {
   if (file.size > 12 * 1024 * 1024 || !/^image\/(png|jpeg|webp|gif)$/.test(file.type))
     throw new Error('imageFile')
