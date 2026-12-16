@@ -125,6 +125,12 @@ func (s *OpenAIGatewayService) ForwardSeedance(ctx context.Context, c *gin.Conte
 	if account.ProxyID != nil && account.Proxy != nil {
 		proxy = account.Proxy.URL()
 	}
+	// This legacy adapter bills arbitrary token models without a verifiable tariff.
+	if endpoint == SeedanceEndpointCreate {
+		if _, err = s.reserveSeedance(ctx, c, account, body, true, &OpenAIForwardResult{}); err != nil {
+			return nil, err
+		}
+	}
 	resp, err := s.httpUpstream.Do(req, proxy, account.ID, account.Concurrency)
 	SetOpsLatencyMs(c, OpsUpstreamLatencyMsKey, time.Since(started).Milliseconds())
 	if err != nil {

@@ -303,6 +303,9 @@ type OpenAIForwardResult struct {
 	SeedanceVideosTariff  *SeedanceVideosTariff
 	SeedanceVideosUsage   *SeedanceVideosUsage
 	SeedanceVideosCostCNY *float64
+	SeedanceHoldID        string
+	SeedanceRate          float64
+	SeedanceStatus        string
 	// WebSearchCalls 是 Codex alpha/search 网页搜索调用次数（每次成功请求为 1）。
 	// 上游不返回 usage 字段，>0 时走按次计费（分组单价 × 次数 × 倍率）。
 	WebSearchCalls int
@@ -463,6 +466,7 @@ var ErrNoAvailableCompactAccounts = errors.New("no available accounts support /r
 
 // OpenAIGatewayService handles OpenAI API gateway operations
 type OpenAIGatewayService struct {
+	seedanceStop            context.CancelFunc
 	requestTimezoneEgress   openAIRequestTimezoneEgress
 	requestTimezoneProber   ProxyExitInfoProber
 	stopAstraSetup          func()
@@ -798,6 +802,9 @@ func (s *OpenAIGatewayService) billingDeps() *billingDeps {
 // CloseOpenAIWSPool 关闭 OpenAI WebSocket 连接池的后台 worker 和空闲连接。
 // 应在应用优雅关闭时调用。
 func (s *OpenAIGatewayService) CloseOpenAIWSPool() {
+	if s != nil && s.seedanceStop != nil {
+		s.seedanceStop()
+	}
 	if s != nil && s.regionalMetering != nil && s.regionalMetering.Stop != nil {
 		s.regionalMetering.Stop()
 	}

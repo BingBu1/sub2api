@@ -291,7 +291,7 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 					return
 				}
 			} else if !isGatewayModelListRead(c.Request.Method, c.Request.URL.Path) &&
-				apiKeyBalanceBelowAuthThreshold(apiKey.User.Balance, cfg) {
+				!(c.Request.Method == "GET" && (strings.HasSuffix(c.FullPath(), "/contents/generations/tasks/:task_id") || strings.HasSuffix(c.FullPath(), "/contents/generations/tasks/:task_id/content") || strings.HasSuffix(c.FullPath(), "/videos/:request_id") || strings.HasSuffix(c.FullPath(), "/videos/:request_id/content"))) && apiKeyBalanceBelowAuthThreshold(apiKey.User.Balance, cfg) {
 				AbortWithError(c, 403, "INSUFFICIENT_BALANCE", service.InsufficientUserBalanceMessage)
 				return
 			}
