@@ -53,6 +53,12 @@ const routes: RouteRecordRaw[] = [
         name: 'Tutorials',
         component: () => import('@/views/TutorialDocsView.vue'),
         meta: { requiresAuth: false, title: 'Tutorials', titleKey: 'tutorials.pageTitle' }
+      },
+      {
+        path: 'api-docs',
+        name: 'ApiReference',
+        component: () => import('@/views/ApiReferenceView.vue'),
+        meta: { requiresAuth: false, title: 'API Reference', titleKey: 'tutorials.apiReference.title' }
       }
     ]
   },
