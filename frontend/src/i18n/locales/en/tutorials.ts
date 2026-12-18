@@ -8,5 +8,13 @@ export default {
   officialSources: 'Official references', liveInfo: 'Current console settings determine models, pricing, limits, and availability. Replace model and key placeholders before using examples.',
   articleNavigation: 'Previous and next articles', previous: 'Previous', next: 'Next', readyToConnect: 'Ready to connect?', keyHint: 'Create a dedicated key, then follow the guide for your tool.',
   copy: 'Copy code', copied: 'Copied', copyFailed: 'Copy failed. Select and copy the code manually.',
+  apiReference: {
+    eyebrow: 'API reference', title: 'API docs', lead: 'Zipkiwi is compatible with the OpenAI, Anthropic, and Gemini protocols. Point your base URL at the address below and use a Zipkiwi API key; each path is routed by the key’s group.',
+    baseUrl: 'Base URL', tutorials: 'Integration guides', modelPlaza: 'Model Plaza', search: 'Search endpoints…',
+    auth: 'Authentication', authLead: 'Every endpoint authenticates with an API key. Use whichever header your client protocol expects:',
+    header: 'Header', usedBy: 'Used by',
+    authBearer: 'OpenAI-compatible endpoints and most SDKs (recommended)', authAnthropic: 'Anthropic SDK, Claude Code', authGoogle: 'Gemini SDK / CLI (/v1beta)',
+    authNote: 'Do not pass keys as URL query parameters; /v1 endpoints reject them with 400. Keep real keys out of frontend code and public repositories.',
+  },
   groups: { start: 'Getting started', agents: 'Agent tools', apps: 'Desktop apps', api: 'API development', advanced: 'Advanced usage', help: 'Help & troubleshooting' },
 }

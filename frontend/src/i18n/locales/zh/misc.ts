@@ -406,6 +406,8 @@ export default {
       alipayFallbackHint: '可重新打开支付宝，或保存下方二维码后从支付宝相册识别',
       reopenAlipay: '重新打开支付宝',
       saveQRCode: '保存二维码',
+      openPersonalWechat: '打开微信',
+      wechatSaveAndScanHint: '长按保存二维码或截屏，打开微信，扫一扫-相册-支付。',
       alipaySaveAndScanHint: '保存二维码后，打开支付宝扫一扫，从相册选择二维码',
     },
     orders: {

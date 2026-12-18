@@ -8,5 +8,13 @@ export default {
   officialSources: '官方参考', liveInfo: '模型、价格、额度与功能开放范围以当前控制台为准。示例中的模型和密钥占位符请替换后使用。',
   articleNavigation: '上一篇与下一篇', previous: '上一篇', next: '下一篇', readyToConnect: '准备开始接入？', keyHint: '先创建一枚独立密钥，再按工具完成配置。',
   copy: '复制代码', copied: '已复制', copyFailed: '复制失败，请选中代码手动复制',
+  apiReference: {
+    eyebrow: 'API 参考', title: '接口文档', lead: '迅奇兼容 OpenAI、Anthropic 与 Gemini 协议。把 Base URL 换成下面的地址，使用本站 API 密钥即可调用；同一路径会按密钥所在分组自动路由。',
+    baseUrl: 'Base URL', tutorials: '接入教程', modelPlaza: '模型广场', search: '搜索接口…',
+    auth: '鉴权', authLead: '所有接口都用 API 密钥鉴权，按客户端协议任选一种请求头：',
+    header: '请求头', usedBy: '适用场景',
+    authBearer: 'OpenAI 兼容接口与大多数 SDK（推荐）', authAnthropic: 'Anthropic SDK、Claude Code', authGoogle: 'Gemini SDK / CLI（/v1beta）',
+    authNote: '不要把密钥放在 URL 查询参数里，/v1 接口会直接拒绝（400）。也不要把真实密钥写进前端代码或公开仓库。',
+  },
   groups: { start: '快速开始', agents: 'Agent 工具', apps: '桌面应用', api: 'API 开发', advanced: '进阶使用', help: '排障与支持' },
 }

@@ -22,7 +22,7 @@
       </div>
 
       <!-- Right: Announcements + Docs + Language + Subscriptions + Balance + User Dropdown -->
-      <div class="flex shrink-0 items-center gap-1 sm:gap-3">
+      <div class="flex shrink-0 items-center gap-1 sm:gap-3" :class="{ 'recharge-tools': canRecharge }">
         <HeaderQQGroup v-if="user" />
         <HeaderSupportContact v-if="user && backendSupportContact.trim()" :contact-info="backendSupportContact" :site-name="appStore.siteName" />
         <!-- Announcement Bell -->
@@ -34,7 +34,7 @@
           :href="docUrl"
           target="_blank"
           rel="noopener noreferrer"
-          class="hidden items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white sm:flex"
+          class="toolbar-docs hidden items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white sm:flex"
         >
           <Icon name="book" size="sm" />
           <span class="hidden sm:inline">{{ t('nav.docs') }}</span>
@@ -46,22 +46,24 @@
           :to="{ path: '/model-plaza', query: { embedded: '1' } }"
           :title="t('nav.modelPlaza')"
           :aria-label="t('nav.modelPlaza')"
-          class="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white"
+          class="toolbar-models flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white"
         >
           <Icon name="grid" size="sm" />
           <span class="hidden sm:inline">{{ t('nav.modelPlaza') }}</span>
         </router-link>
 
         <!-- Language Switcher -->
-        <LocaleSwitcher />
+        <LocaleSwitcher class="toolbar-locale" />
 
         <!-- Subscription Progress (for users with active subscriptions; not mounted at all when the feature is off) -->
-        <SubscriptionProgressMini v-if="user && subscriptionFeatureEnabled" />
+        <SubscriptionProgressMini v-if="user && subscriptionFeatureEnabled" class="toolbar-subscription" />
 
         <!-- Balance Display -->
-        <div
+        <component
+          :is="canRecharge ? 'router-link' : 'div'"
           v-if="user"
-          class="group relative hidden items-center gap-2 rounded-xl bg-primary-50 px-3 py-1.5 dark:bg-primary-900/20 sm:flex"
+          v-bind="canRecharge ? { to: '/purchase', title: t('nav.recharge') } : {}"
+          class="toolbar-balance group relative hidden items-center gap-2 rounded-xl bg-primary-50 px-3 py-1.5 dark:bg-primary-900/20 sm:flex"
         >
           <svg
             class="h-4 w-4 text-primary-600 dark:text-primary-400"
@@ -103,7 +105,11 @@
               </div>
             </div>
           </div>
-        </div>
+        </component>
+        <router-link v-if="canRecharge" to="/purchase" class="inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-xl bg-[#E6F7EF] font-semibold text-[#16734D] transition-colors hover:bg-[#D6F1E4] dark:bg-emerald-900/40 dark:text-emerald-300 dark:hover:bg-emerald-900/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-600 min-h-10 gap-1 px-3 text-sm sm:px-4">
+          <Icon name="plus" size="sm" aria-hidden="true" />
+          {{ t('nav.recharge') }}
+        </router-link>
 
         <!-- User Dropdown -->
         <div v-if="user" class="relative" ref="dropdownRef">
@@ -121,7 +127,7 @@
               >
               <span v-else>{{ userInitials }}</span>
             </div>
-            <div class="hidden text-left md:block">
+            <div class="toolbar-name hidden max-w-32 truncate text-left md:block">
               <div class="text-sm font-medium text-gray-900 dark:text-white">
                 {{ displayName }}
               </div>
@@ -129,7 +135,7 @@
                 {{ t('admin.users.roles.' + user.role) }}
               </div>
             </div>
-            <Icon name="chevronDown" size="sm" class="hidden text-gray-400 md:block" />
+            <Icon name="chevronDown" size="sm" class="toolbar-name hidden text-gray-400 md:block" />
           </button>
 
           <!-- Dropdown Menu -->
@@ -156,6 +162,13 @@
                 </div>
               </div>
 
+              <div v-if="canRecharge" class="compact-tools flex flex-wrap items-center gap-2 border-b border-gray-100 px-3 py-2 dark:border-dark-700">
+                <LocaleSwitcher class="compact-locale" />
+                <SubscriptionProgressMini v-if="subscriptionFeatureEnabled" class="compact-subscription" />
+                <router-link v-if="modelPlazaEnabled" class="compact-models dropdown-item" :to="{ path: '/model-plaza', query: { embedded: '1' } }" @click="closeDropdown">
+                  <Icon name="grid" size="sm" />{{ t('nav.modelPlaza') }}
+                </router-link>
+              </div>
               <div class="py-1">
                 <router-link to="/profile" @click="closeDropdown" class="dropdown-item">
                   <Icon name="user" size="sm" />
@@ -267,6 +280,7 @@ import HeaderQQGroup from './HeaderQQGroup.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { sanitizeUrl } from '@/utils/url'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
+import { useRechargeEntry } from '@/composables/useRechargeEntry'
 import { resolveRouteMetaKeys } from '@/router/title'
 import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
 
@@ -278,6 +292,7 @@ const authStore = useAuthStore()
 const adminSettingsStore = useAdminSettingsStore()
 const onboardingStore = useOnboardingStore()
 
+const canRecharge = useRechargeEntry()
 const user = computed(() => authStore.user)
 const dropdownOpen = ref(false)
 const dropdownRef = ref<HTMLElement | null>(null)
@@ -399,6 +414,31 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.recharge-tools .toolbar-balance { max-width: 15rem; }
+.recharge-tools .toolbar-balance > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+@media (max-width: 1599px) {
+  .recharge-tools { gap: 0.25rem; }
+  .recharge-tools .toolbar-name { display: none; }
+  .recharge-tools :deep(.header-support-text), .recharge-tools :deep(.qq-group-text),
+  .recharge-tools :deep(.header-support-copy), .recharge-tools :deep(.qq-group-copy) { display: none; }
+}
+@media (max-width: 1199px) {
+  .recharge-tools .toolbar-models span, .recharge-tools .toolbar-docs span { display: none; }
+  .recharge-tools .toolbar-balance { max-width: 9rem; }
+}
+@media (max-width: 767px) {
+  .recharge-tools .toolbar-subscription { display: none; }
+}
+@media (max-width: 479px) {
+  .recharge-tools .toolbar-models { display: none; }
+}
+@media (max-width: 399px) {
+  .recharge-tools .toolbar-locale { display: none; }
+}
+@media (min-width: 400px) { .compact-tools .compact-locale { display: none; } }
+@media (min-width: 480px) { .compact-tools .compact-models { display: none; } }
+@media (min-width: 768px) { .compact-tools { display: none; } }
+
 .dropdown-enter-active,
 .dropdown-leave-active {
   transition: all 0.2s ease;

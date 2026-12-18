@@ -1,42 +1,281 @@
 <template>
-  <section class="studio-workspace" :class="{ 'studio-workspace-image': mode === 'image' }">
-    <aside v-if="mode === 'image'" class="studio-history" :aria-label="t('studio.history')">
-      <button type="button" class="btn btn-secondary w-full" :disabled="busy" @click="newThread">
-        ＋ {{ t('studio.newChat') }}
-      </button>
-      <h2 class="mt-4 text-xs font-semibold text-gray-500">{{ t('studio.history') }}</h2>
-      <ul class="mt-2 max-h-28 space-y-1 overflow-y-auto lg:max-h-none">
-        <li v-for="id in threads" :key="id" class="min-w-0">
-          <button
-            type="button" class="w-full truncate rounded-lg px-3 py-2 text-left text-sm"
-            :class="id === thread ? 'bg-primary-50 font-semibold dark:bg-primary-900/30' : 'hover:bg-gray-100 dark:hover:bg-dark-800'"
-            :aria-current="id === thread ? 'true' : undefined" :disabled="busy" @click="thread = id"
-          >{{ threadTitle(id) }}</button>
-        </li>
-      </ul>
-      <p class="mt-auto pt-4 text-xs text-gray-500">{{ t('studio.local') }}</p>
-    </aside>
-    <div class="flex min-h-0 min-w-0 flex-col">
-      <header class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 px-4 py-3 dark:border-dark-700">
-        <h1 class="font-semibold">{{ t(`studio.${mode}`) }}</h1>
-        <div class="flex min-w-0 flex-wrap items-center gap-2">
-          <button
-            v-if="failedTurns.length"
-            type="button"
-            class="btn btn-secondary btn-sm"
-            :disabled="busy || removingFailed || failedTurns.some((turn) => checking.has(turn.id))"
-            @click="requestFailedRemoval(failedTurns)"
-          >
-            {{ t('studio.clearFailed') }}
-          </button>
-          <template v-if="mode === 'video'">
-            <select v-model="thread" class="input w-auto max-w-48" :aria-label="t('studio.thread')" :disabled="busy">
-              <option v-for="id in threads" :key="id" :value="id">{{ threadTitle(id) }}</option>
-            </select>
-            <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="newThread">＋ {{ t('studio.newChat') }}</button>
-          </template>
-        </div>
+  <section class="studio-workspace">
+    <!-- 左侧：生成设置（UU API 风格） -->
+    <aside class="studio-settings" :aria-label="t('studio.group')">
+      <header class="studio-settings-head">
+        <h1 class="text-base font-semibold">{{ t(`studio.${mode}`) }}</h1>
+        <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="newThread">
+          ＋ {{ t('studio.newChat') }}
+        </button>
       </header>
+
+      <!-- 对话记录 -->
+      <div class="studio-thread">
+        <h2 class="text-xs font-semibold text-gray-500">{{ t('studio.history') }}</h2>
+        <select
+          v-if="mode === 'video'"
+          v-model="thread"
+          class="input mt-1 w-full"
+          :aria-label="t('studio.thread')"
+          :disabled="busy"
+        >
+          <option v-for="id in threads" :key="id" :value="id">{{ threadTitle(id) }}</option>
+        </select>
+        <ul v-else class="mt-1 max-h-24 space-y-1 overflow-y-auto">
+          <li v-for="id in threads" :key="id" class="min-w-0">
+            <button
+              type="button"
+              class="w-full truncate rounded-lg px-2 py-1.5 text-left text-sm"
+              :class="id === thread ? 'bg-primary-50 font-semibold dark:bg-primary-900/30' : 'hover:bg-gray-100 dark:hover:bg-dark-800'"
+              :aria-current="id === thread ? 'true' : undefined"
+              :disabled="busy"
+              @click="thread = id"
+            >
+              {{ threadTitle(id) }}
+            </button>
+          </li>
+        </ul>
+      </div>
+
+      <form
+        class="studio-form"
+        @submit.prevent="send"
+        @dragover.prevent="supportsReferences && !busy"
+        @drop.prevent="attachFiles($event.dataTransfer?.files)"
+        @paste="pasteFiles"
+      >
+        <!-- 计费密钥 -->
+        <label class="studio-field">
+          <span>{{ t(mode === 'video' ? 'studio.videoKey' : 'studio.key') }}</span>
+          <select v-model="keyId" class="input w-full" :disabled="busy || loading">
+            <option v-for="k in keys" :key="k.id" :value="k.id">
+              {{ mode === 'video' && k.group?.name && k.group.name !== k.name ? `${k.group.name} · ${k.name}` : k.name }}
+            </option>
+          </select>
+        </label>
+
+        <!-- 模型 -->
+        <label class="studio-field">
+          <span>{{ t('studio.model') }}</span>
+          <select v-if="!manualModel" v-model="model" class="input w-full" :disabled="busy || fetchingModels">
+            <option v-if="!models.length" value="">{{ t(fetchingModels ? 'studio.loading' : 'studio.modelHint') }}</option>
+            <option v-for="id in models" :key="id" :value="id">{{ id }}</option>
+          </select>
+          <input v-else v-model="model" class="input w-full" :disabled="busy" :placeholder="t('studio.modelHint')" />
+        </label>
+
+        <div v-if="!loading && !keys.length" class="text-xs text-gray-500">
+          {{ t('studio.noKey') }} <RouterLink class="text-primary-600 underline" to="/keys">{{ t('studio.manageKeys') }}</RouterLink>
+        </div>
+        <p v-else-if="modelWarning" role="status" class="text-xs text-gray-500">{{ t('studio.modelListError') }}</p>
+        <div v-if="key" class="flex flex-wrap gap-3 text-xs text-primary-600 dark:text-primary-400">
+          <button v-if="models.length" type="button" class="underline" :disabled="busy" @click="toggleModel">
+            {{ t(manualModel ? 'studio.modelList' : 'studio.manualModel') }}
+          </button>
+          <button type="button" class="underline" :disabled="busy || fetchingModels" @click="modelRefresh++">
+            {{ t('studio.refreshModels') }}
+          </button>
+        </div>
+
+        <!-- 视频参数 -->
+        <template v-if="mode === 'video' && videoControls">
+          <div class="studio-grid-3">
+            <label class="studio-field">{{ t('studio.resolution') }}
+              <select v-model="resolution" class="input mt-1 w-full" :disabled="busy">
+                <option v-for="value in resolutions" :key="value">{{ value }}</option>
+              </select>
+            </label>
+            <label class="studio-field">{{ t('studio.duration') }}
+              <select v-model.number="duration" class="input mt-1 w-full" :disabled="busy">
+                <option v-for="value in durations" :key="value" :value="value">{{ t('studio.seconds', { value }) }}</option>
+              </select>
+            </label>
+            <label class="studio-field">{{ t('studio.aspectRatio') }}
+              <select v-model="ratio" class="input mt-1 w-full" :disabled="busy">
+                <option v-for="value in ratios" :key="value">{{ value }}</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="flex flex-wrap gap-2">
+            <button
+              v-for="kind in videoModes"
+              :key="kind"
+              type="button"
+              class="btn btn-sm"
+              :class="videoMode === kind ? 'btn-primary' : 'btn-secondary'"
+              :aria-pressed="videoMode === kind"
+              :disabled="busy"
+              @click="videoMode = kind"
+            >
+              {{ t(`studio.${kind}`) }}
+            </button>
+          </div>
+
+          <div v-if="seedance && videoMode === 'videoReference'" class="grid gap-2">
+            <label class="studio-field">{{ t('studio.referenceVideoURL') }}
+              <input v-model.trim="videoURL" class="input mt-1 w-full" type="url" placeholder="https://…" required :disabled="busy" />
+            </label>
+            <label v-if="discount" class="studio-field">{{ t('studio.referenceSeconds') }}
+              <input v-model.number="referenceSeconds" class="input mt-1 w-full" type="number" min="0.01" max="3600" step="any" required :disabled="busy" />
+            </label>
+          </div>
+        </template>
+
+        <!-- 图片参数 -->
+        <template v-if="mode === 'image' && geminiImage">
+          <div class="studio-grid-2">
+            <label class="studio-field">{{ t('studio.resolution') }}
+              <select v-model="geminiSize" class="input mt-1 w-full" :disabled="busy">
+                <option value="">{{ t('studio.automatic') }}</option>
+                <option v-for="size in ['1K', '2K', '4K']" :key="size">{{ size }}</option>
+              </select>
+            </label>
+            <label class="studio-field">{{ t('studio.aspectRatio') }}
+              <select v-model="geminiRatio" class="input mt-1 w-full" :disabled="busy">
+                <option value="">{{ t('studio.automatic') }}</option>
+                <option v-for="value in ['1:1', '16:9', '9:16', '4:3', '3:4']" :key="value">{{ value }}</option>
+              </select>
+            </label>
+          </div>
+        </template>
+
+        <template v-else-if="seedreamImage">
+          <div class="studio-grid-3">
+            <label class="studio-field">{{ t('studio.aspectRatio') }}
+              <select v-model="seedreamRatio" class="input mt-1 w-full" :disabled="busy">
+                <option v-for="value in ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9']" :key="value">{{ value }}</option>
+              </select>
+            </label>
+            <label class="studio-field">{{ t('studio.resolution') }}
+              <select v-model="seedreamResolution" class="input mt-1 w-full" :disabled="busy">
+                <option>1K</option><option>2K</option>
+              </select>
+            </label>
+            <label class="studio-field">{{ t('studio.imageCount') }}
+              <select v-model.number="seedreamCount" class="input mt-1 w-full" :disabled="busy">
+                <option v-for="n in 4" :key="n" :value="n">{{ n }}</option>
+              </select>
+            </label>
+          </div>
+        </template>
+
+        <template v-else-if="mode === 'image' && imageControls">
+          <div class="studio-grid-2">
+            <label class="studio-field">{{ t('studio.imageSize') }}
+              <select v-model="imageSize" class="input mt-1 w-full" :disabled="busy">
+                <option value="">{{ t('studio.automatic') }}</option>
+                <option value="1024x1024">1:1 (1024×1024)</option>
+                <option value="1536x1024">3:2 (1536×1024)</option>
+                <option value="1024x1536">2:3 (1024×1536)</option>
+              </select>
+            </label>
+            <label v-if="gptImage" class="studio-field">{{ t('studio.quality') }}
+              <select v-model="imageQuality" class="input mt-1 w-full" :disabled="busy">
+                <option value="">{{ t('studio.automatic') }}</option>
+                <option value="low">{{ t('studio.low') }}</option>
+                <option value="medium">{{ t('studio.medium') }}</option>
+                <option value="high">{{ t('studio.high') }}</option>
+              </select>
+            </label>
+            <label class="studio-field">{{ t('studio.imageCount') }}
+              <select v-model.number="imageCount" class="input mt-1 w-full" :disabled="busy">
+                <option v-for="n in 3" :key="n" :value="n">{{ n }}</option>
+              </select>
+            </label>
+          </div>
+        </template>
+
+        <!-- 参考图 -->
+        <div v-if="supportsReferences" class="studio-refs">
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              :disabled="busy || attaching || (showReferences && references.length >= referenceLimit)"
+              @click="picker?.click()"
+            >
+              ＋ {{ t(mode === 'image' ? 'studio.addImages' : 'studio.addFirstFrame') }}
+            </button>
+            <input ref="picker" type="file" hidden :multiple="mode === 'image'" :accept="referenceFileTypes" @change="selectFiles" />
+            <span class="text-gray-500">
+              <template v-if="showReferences">{{ references.length }}/{{ referenceLimit }} · </template>{{ t('studio.imageDropHint') }}
+            </span>
+          </div>
+          <div v-if="showReferences && references.length" class="mt-2 flex flex-wrap gap-2">
+            <div v-for="(image, index) in references" :key="index" class="relative">
+              <img :src="image" :alt="t('studio.referenceImage')" class="h-10 w-10 rounded object-cover" />
+              <button v-if="seedreamImage" type="button" class="block text-xs text-primary-600" :disabled="busy" @click="mentionReference(index)">@{{ t('studio.referenceImage') }}{{ index + 1 }}</button>
+              <button
+                type="button"
+                class="absolute -right-1 -top-1 rounded-full bg-gray-900 px-1 text-white"
+                :aria-label="t('studio.clearRef')"
+                :disabled="busy || attaching"
+                @click="references.splice(index, 1)"
+              >×</button>
+            </div>
+          </div>
+        </div>
+
+        <label v-if="mode === 'image' && reusableImage && !references.length" class="flex items-center gap-1 text-xs">
+          <input v-model="withContext" type="checkbox" :disabled="busy" /> {{ t('studio.usePrevious') }}
+        </label>
+
+        <label v-if="mode === 'video' && visible.length" class="flex items-center gap-1 text-xs">
+          <input v-model="withContext" type="checkbox" :disabled="busy" /> {{ t('studio.continueVideo') }}
+        </label>
+
+        <!-- 提示词 -->
+        <label class="studio-field">
+          <span>{{ t('studio.prompt') }}</span>
+          <textarea
+            v-model="prompt"
+            required
+            maxlength="12000"
+            rows="5"
+            class="input mt-1 w-full"
+            :aria-label="t('studio.prompt')"
+            :placeholder="t(mode === 'image' ? 'studio.emptyImage' : 'studio.emptyVideo')"
+            :disabled="busy || loading"
+            @keydown="promptKeydown"
+          />
+        </label>
+
+        <div v-if="seedreamImage && /[@＠]$/.test(prompt) && references.length" class="flex flex-wrap gap-2" :aria-label="t('studio.referenceImage')">
+          <button v-for="(src, index) in references" :key="index" class="btn btn-secondary btn-sm" type="button" @click="mentionReference(index)">
+            <img :src="src" alt="" class="h-6 w-6 rounded object-cover" />{{ t('studio.referenceImage') }}{{ index + 1 }}
+          </button>
+        </div>
+
+        <p v-if="error || invalidSeedreamReference" role="alert" class="break-words text-sm text-red-600 dark:text-red-400">
+          {{ error || t('studio.seedreamReferenceFormat') }}
+        </p>
+
+        <button type="submit" class="btn btn-primary w-full" :disabled="!canSend">
+          {{ t(busy ? 'studio.sending' : mode === 'video' ? 'studio.generateVideo' : 'studio.send') }}
+        </button>
+
+        <p class="text-xs text-gray-500">
+          {{ t('studio.billing') }}{{ mode === 'video' && discount ? ' ' + t('studio.estimatedVideo') : '' }}
+        </p>
+      </form>
+    </aside>
+
+    <!-- 右侧：结果预览 -->
+    <div class="studio-main">
+      <header class="studio-main-head">
+        <h2 class="text-sm font-semibold">{{ t(mode === 'image' ? 'studio.imageResult' : 'studio.video') }}</h2>
+        <button
+          v-if="failedTurns.length"
+          type="button"
+          class="btn btn-secondary btn-sm"
+          :disabled="busy || removingFailed || failedTurns.some((turn) => checking.has(turn.id))"
+          @click="requestFailedRemoval(failedTurns)"
+        >
+          {{ t('studio.clearFailed') }}
+        </button>
+      </header>
+
       <div ref="transcript" class="studio-transcript" @scroll="trackScroll">
         <div v-if="!visible.length" class="mx-auto grid h-full min-h-48 w-full max-w-3xl content-center justify-items-start gap-3 py-6">
           <span class="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-50 text-xl text-primary-600 dark:bg-primary-900/30" aria-hidden="true">{{ mode === 'image' ? '◇' : '▷' }}</span>
@@ -48,215 +287,76 @@
             </button>
           </div>
         </div>
-        <div v-else class="mx-auto w-full max-w-3xl space-y-3 py-4">
-    <article v-for="turn in visible" :key="turn.id" class="card space-y-3 p-4">
-      <div class="flex flex-wrap items-start justify-between gap-2">
-        <p class="min-w-0 whitespace-pre-wrap break-words font-medium">{{ turn.prompt }}</p>
-        <button
-          v-if="turn.status === 'failed'"
-          type="button"
-          class="btn btn-secondary btn-sm"
-          :disabled="busy || removingFailed || checking.has(turn.id)"
-          @click="requestFailedRemoval([turn])"
-        >
-          {{ t('studio.removeFailed') }}
-        </button>
-      </div>
-      <p class="text-xs text-gray-500">{{ turn.model }} · {{ t(`studio.${turn.submissionState || turn.status}`) }}</p>
-      <p v-if="turn.task?.startsWith('studio-')" class="break-all text-xs text-gray-500">{{ t('studio.submissionID') }} {{ turn.task }}</p>
-      <p v-if="turn.released" class="text-sm text-red-600">{{ t('studio.released') }}</p>
-      <p v-if="turn.error" class="break-words text-sm text-red-600">{{ turn.error }}</p>
-      <div v-if="turn.references?.length" class="flex items-center gap-2 text-xs">
-        <span>{{ t('studio.usedReferences') }}</span>
-        <img v-for="(src, index) in turn.references" :key="index" :src="src" :alt="`${t('studio.referenceImage')} ${index + 1}`" class="h-9 w-9 rounded object-cover" referrerpolicy="no-referrer" />
-        <button type="button" class="btn btn-secondary btn-sm" :disabled="busy || attaching" @click="references = [...turn.references]">{{ t('studio.reuseReferences') }}</button>
-      </div>
-      <div v-for="(image, index) in turn.images || (turn.image ? [turn.image] : [])" :key="index">
-        <img :src="image" :alt="t('studio.imageResult')" class="max-h-96 max-w-full rounded-lg object-contain" referrerpolicy="no-referrer" />
-        <a :href="image" :download="safeRemote(image) ? undefined : `image-${index + 1}`" target="_blank" rel="noopener noreferrer" class="text-xs underline">{{ t(safeRemote(image) ? 'studio.openOriginalImage' : 'studio.download') }}</a>
-      </div>
-      <button
-        v-if="turn.status === 'pending'"
-        class="btn btn-secondary btn-sm"
-        :disabled="checking.has(turn.id)"
-        @click="poll(turn)"
-      >
-        {{ t('studio.poll') }}
-      </button>
-      <template v-if="mode === 'video' && turn.task && turn.status === 'ready'">
-        <button
-          v-if="!videos[turn.id]"
-          class="btn btn-secondary"
-          :disabled="checking.has(turn.id)"
-          @click="preview(turn)"
-        >
-          {{ t('studio.preview') }}
-        </button>
-        <template v-else
-          ><video
-            controls
-            preload="metadata"
-            :src="videos[turn.id].url"
-            class="max-h-96 max-w-full rounded-lg"
-          /><a
-            class="btn btn-secondary btn-sm"
-            :href="videos[turn.id].url"
-            :download="
-              videos[turn.id].extension ? `video-${turn.id}.${videos[turn.id].extension}` : undefined
-            "
-            target="_blank"
-            rel="noopener noreferrer"
-            >{{ t(videos[turn.id].extension ? 'studio.download' : 'studio.originalVideo') }}</a
-          ></template
-        >
-      </template>
-    </article>
+
+        <div v-else class="mx-auto w-full max-w-4xl space-y-3 py-4">
+          <article v-for="turn in visible" :key="turn.id" class="card space-y-3 p-4">
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <p class="min-w-0 whitespace-pre-wrap break-words font-medium">{{ turn.prompt }}</p>
+              <button
+                v-if="turn.status === 'failed'"
+                type="button"
+                class="btn btn-secondary btn-sm"
+                :disabled="busy || removingFailed || checking.has(turn.id)"
+                @click="requestFailedRemoval([turn])"
+              >
+                {{ t('studio.removeFailed') }}
+              </button>
+            </div>
+            <p class="text-xs text-gray-500">{{ turn.model }} · {{ t(`studio.${turn.submissionState || turn.status}`) }}</p>
+            <p v-if="turn.task?.startsWith('studio-')" class="break-all text-xs text-gray-500">{{ t('studio.submissionID') }} {{ turn.task }}</p>
+            <p v-if="turn.released" class="text-sm text-red-600">{{ t('studio.released') }}</p>
+            <p v-if="turn.error" class="break-words text-sm text-red-600">{{ turn.error }}</p>
+            <div v-if="turn.references?.length" class="flex items-center gap-2 text-xs">
+              <span>{{ t('studio.usedReferences') }}</span>
+              <img v-for="(src, index) in turn.references" :key="index" :src="src" :alt="`${t('studio.referenceImage')} ${index + 1}`" class="h-9 w-9 rounded object-cover" referrerpolicy="no-referrer" />
+              <button type="button" class="btn btn-secondary btn-sm" :disabled="busy || attaching" @click="references = [...turn.references]">{{ t('studio.reuseReferences') }}</button>
+            </div>
+            <div v-for="(image, index) in turn.images || (turn.image ? [turn.image] : [])" :key="index">
+              <img :src="image" :alt="t('studio.imageResult')" class="max-h-96 max-w-full rounded-lg object-contain" referrerpolicy="no-referrer" />
+              <a :href="image" :download="safeRemote(image) ? undefined : `image-${index + 1}`" target="_blank" rel="noopener noreferrer" class="text-xs underline">{{ t(safeRemote(image) ? 'studio.openOriginalImage' : 'studio.download') }}</a>
+            </div>
+            <button
+              v-if="turn.status === 'pending'"
+              type="button"
+              class="btn btn-secondary btn-sm"
+              :disabled="checking.has(turn.id)"
+              @click="poll(turn)"
+            >
+              {{ t('studio.poll') }}
+            </button>
+            <template v-if="mode === 'video' && turn.task && turn.status === 'ready'">
+              <button
+                v-if="!videos[turn.id]"
+                type="button"
+                class="btn btn-secondary"
+                :disabled="checking.has(turn.id)"
+                @click="preview(turn)"
+              >
+                {{ t('studio.preview') }}
+              </button>
+              <template v-else
+                ><video
+                  controls
+                  preload="metadata"
+                  :src="videos[turn.id].url"
+                  class="max-h-96 max-w-full rounded-lg"
+                /><a
+                  class="btn btn-secondary btn-sm"
+                  :href="videos[turn.id].url"
+                  :download="
+                    videos[turn.id].extension ? `video-${turn.id}.${videos[turn.id].extension}` : undefined
+                  "
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  >{{ t(videos[turn.id].extension ? 'studio.download' : 'studio.originalVideo') }}</a
+                ></template
+              >
+            </template>
+          </article>
         </div>
       </div>
-      <div class="border-t border-gray-200 px-3 pb-3 pt-2 dark:border-dark-700 sm:px-4">
-        <form
-          class="card mx-auto max-w-3xl space-y-3 p-3" @submit.prevent="send"
-          @dragover.prevent="supportsReferences && !busy"
-          @drop.prevent="attachFiles($event.dataTransfer?.files)" @paste="pasteFiles"
-        >
-          <div class="grid grid-cols-2 items-start gap-2" :class="mode === 'video' && videoControls ? 'sm:grid-cols-5' : ''">
-            <label class="min-w-0 text-xs">{{ t(mode === 'video' ? 'studio.videoKey' : 'studio.key') }}
-              <select v-model="keyId" class="input mt-1 w-full" :disabled="busy || loading">
-                <option v-for="k in keys" :key="k.id" :value="k.id">{{ mode === 'video' && k.group?.name && k.group.name !== k.name ? `${k.group.name} · ${k.name}` : k.name }}</option>
-              </select>
-            </label>
-            <label class="min-w-0 text-xs">{{ t('studio.model') }}
-              <select v-if="!manualModel" v-model="model" class="input mt-1 w-full" :disabled="busy || fetchingModels">
-                <option v-if="!models.length" value="">{{ t(fetchingModels ? 'studio.loading' : 'studio.modelHint') }}</option>
-                <option v-for="id in models" :key="id" :value="id">{{ id }}</option>
-              </select>
-              <input v-else v-model="model" class="input mt-1 w-full" :disabled="busy" :placeholder="t('studio.modelHint')" />
-            </label>
-            <template v-if="mode === 'video' && videoControls">
-              <label class="min-w-0 text-xs">{{ t('studio.resolution') }}
-                <select v-model="resolution" class="input mt-1 w-full" :disabled="busy">
-                  <option v-for="value in resolutions" :key="value">{{ value }}</option>
-                </select>
-              </label>
-              <label class="min-w-0 text-xs">{{ t('studio.duration') }}
-                <select v-model.number="duration" class="input mt-1 w-full" :disabled="busy">
-                  <option v-for="value in durations" :key="value" :value="value">{{ t('studio.seconds', { value }) }}</option>
-                </select>
-              </label>
-              <label class="min-w-0 text-xs">{{ t('studio.aspectRatio') }}
-                <select v-model="ratio" class="input mt-1 w-full" :disabled="busy">
-                  <option v-for="value in ratios" :key="value">{{ value }}</option>
-                </select>
-              </label>
-            </template>
-          </div>
-          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <p v-if="!loading && !keys.length" class="text-gray-500">
-              {{ t('studio.noKey') }} <RouterLink class="text-primary-600 underline" to="/keys">{{ t('studio.manageKeys') }}</RouterLink>
-            </p>
-            <p v-else-if="modelWarning" role="status" class="text-gray-500">{{ t('studio.modelListError') }}</p>
-            <div v-if="key" class="ml-auto flex flex-wrap gap-3 text-primary-600 dark:text-primary-400">
-              <button v-if="models.length" type="button" class="underline" :disabled="busy" @click="toggleModel">{{ t(manualModel ? 'studio.modelList' : 'studio.manualModel') }}</button>
-              <button type="button" class="underline" :disabled="busy || fetchingModels" @click="modelRefresh++">{{ t('studio.refreshModels') }}</button>
-            </div>
-          </div>
-          <div v-if="mode === 'video' && videoControls" class="flex flex-wrap gap-2 border-t border-gray-200 pt-2 dark:border-dark-700">
-            <button v-for="kind in videoModes" :key="kind" type="button" class="btn btn-sm" :class="videoMode === kind ? 'btn-primary' : 'btn-secondary'" :aria-pressed="videoMode === kind" :disabled="busy" @click="videoMode = kind">
-              {{ t(`studio.${kind}`) }}
-            </button>
-          </div>
-          <div v-if="supportsReferences" class="flex flex-wrap items-center gap-2 text-xs">
-            <button type="button" class="btn btn-secondary btn-sm" :disabled="busy || attaching || (showReferences && references.length >= referenceLimit)" @click="picker?.click()">
-              ＋ {{ t(mode === 'image' ? 'studio.addImages' : 'studio.addFirstFrame') }}
-            </button>
-            <input ref="picker" type="file" hidden :multiple="mode === 'image'" :accept="referenceFileTypes" @change="selectFiles" />
-            <span class="text-gray-500">
-              <template v-if="showReferences">{{ references.length }}/{{ referenceLimit }} · </template>{{ t('studio.imageDropHint') }}
-            </span>
-            <template v-if="showReferences">
-              <div v-for="(image, index) in references" :key="index" class="relative">
-                <img :src="image" :alt="t('studio.referenceImage')" class="h-10 w-10 rounded object-cover" />
-                <button v-if="seedreamImage" type="button" class="text-xs text-primary-600" :disabled="busy" @click="mentionReference(index)">@{{ t('studio.referenceImage') }}{{ index + 1 }}</button>
-                <button type="button" class="absolute -right-1 -top-1 rounded-full bg-gray-900 px-1 text-white" :aria-label="t('studio.clearRef')" :disabled="busy || attaching" @click="references.splice(index, 1)">×</button>
-              </div>
-            </template>
-          </div>
-          <label v-if="mode === 'image' && reusableImage && !references.length" class="flex items-center gap-1 text-xs">
-            <input v-model="withContext" type="checkbox" :disabled="busy" /> {{ t('studio.usePrevious') }}
-          </label>
-          <div v-if="mode === 'video' && seedance && videoMode === 'videoReference'" class="grid gap-2 sm:grid-cols-2">
-            <label class="text-xs">{{ t('studio.referenceVideoURL') }}
-              <input v-model.trim="videoURL" class="input mt-1 w-full" type="url" placeholder="https://…" required :disabled="busy" />
-            </label>
-            <label v-if="discount" class="text-xs">{{ t('studio.referenceSeconds') }}
-              <input v-model.number="referenceSeconds" class="input mt-1 w-full" type="number" min="0.01" max="3600" step="any" required :disabled="busy" />
-            </label>
-          </div>
-          <label v-if="mode === 'video' && visible.length" class="flex items-center gap-1 text-xs">
-            <input v-model="withContext" type="checkbox" :disabled="busy" /> {{ t('studio.continueVideo') }}
-          </label>
-          <textarea v-model="prompt" required maxlength="12000" rows="3" class="input w-full" :aria-label="t('studio.prompt')" :placeholder="t(mode === 'image' ? 'studio.emptyImage' : 'studio.emptyVideo')" :disabled="busy || loading" @keydown="promptKeydown" />
-          <div v-if="seedreamImage && /[@＠]$/.test(prompt) && references.length" class="flex gap-2" :aria-label="t('studio.referenceImage')">
-            <button v-for="(src, index) in references" :key="index" class="btn btn-secondary btn-sm" type="button" @click="mentionReference(index)">
-              <img :src="src" alt="" class="h-6 w-6 rounded object-cover" />{{ t('studio.referenceImage') }}{{ index + 1 }}
-            </button>
-          </div>
-          <p v-if="error || invalidSeedreamReference" role="alert" class="break-words text-sm text-red-600 dark:text-red-400">
-            {{ error || t('studio.seedreamReferenceFormat') }}
-          </p>
-          <div class="flex flex-wrap items-end gap-2 border-t border-gray-200 pt-2 dark:border-dark-700">
-            <template v-if="mode === 'image' && geminiImage">
-              <label class="min-w-28 flex-1 text-xs">{{ t('studio.resolution') }}
-                <select v-model="geminiSize" class="input mt-1 w-full" :disabled="busy">
-                  <option value="">{{ t('studio.automatic') }}</option><option v-for="size in ['1K', '2K', '4K']" :key="size">{{ size }}</option>
-                </select>
-              </label>
-              <label class="text-xs">{{ t('studio.aspectRatio') }}
-                <select v-model="geminiRatio" class="input mt-1 w-full" :disabled="busy">
-                  <option value="">{{ t('studio.automatic') }}</option><option v-for="value in ['1:1', '16:9', '9:16', '4:3', '3:4']" :key="value">{{ value }}</option>
-                </select>
-              </label>
-            </template>
-            <template v-else-if="seedreamImage">
-              <label class="min-w-28 flex-1 text-xs">{{ t('studio.aspectRatio') }}
-                <select v-model="seedreamRatio" class="input mt-1 w-full" :disabled="busy">
-                  <option v-for="value in ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9']" :key="value">{{ value }}</option>
-                </select>
-              </label>
-              <label class="text-xs">{{ t('studio.resolution') }}
-                <select v-model="seedreamResolution" class="input mt-1 w-full" :disabled="busy">
-                  <option>1K</option><option>2K</option>
-                </select>
-              </label>
-              <label class="text-xs">{{ t('studio.imageCount') }}
-                <select v-model.number="seedreamCount" class="input mt-1 w-full" :disabled="busy">
-                  <option v-for="n in 4" :key="n" :value="n">{{ n }}</option>
-                </select>
-              </label>
-            </template>
-            <template v-else-if="mode === 'image' && imageControls">
-              <label class="min-w-28 flex-1 text-xs">{{ t('studio.imageSize') }}
-                <select v-model="imageSize" class="input mt-1 w-full" :disabled="busy">
-                  <option value="">{{ t('studio.automatic') }}</option>
-                  <option value="1024x1024">1:1 (1024×1024)</option><option value="1536x1024">3:2 (1536×1024)</option><option value="1024x1536">2:3 (1024×1536)</option>
-                </select>
-              </label>
-              <label v-if="gptImage" class="text-xs">{{ t('studio.quality') }}
-                <select v-model="imageQuality" class="input mt-1 w-full" :disabled="busy">
-                  <option value="">{{ t('studio.automatic') }}</option>
-                  <option value="low">{{ t('studio.low') }}</option><option value="medium">{{ t('studio.medium') }}</option><option value="high">{{ t('studio.high') }}</option>
-                </select>
-              </label>
-              <label class="text-xs">{{ t('studio.imageCount') }}
-                <select v-model.number="imageCount" class="input mt-1 w-full" :disabled="busy"><option v-for="n in 3" :key="n" :value="n">{{ n }}</option></select>
-              </label>
-            </template>
-            <button class="btn btn-primary ml-auto" :disabled="!canSend">{{ t(busy ? 'studio.sending' : mode === 'video' ? 'studio.generateVideo' : 'studio.send') }}</button>
-          </div>
-        </form>
-        <p class="mx-auto mt-2 max-w-3xl text-xs text-gray-500">{{ t('studio.billing') }} {{ mode === 'video' && discount ? t('studio.estimatedVideo') : '' }}</p>
-      </div>
     </div>
+
     <ConfirmDialog
       :show="!!failedRemoval"
       :title="t(failedRemoval?.length === 1 ? 'studio.removeFailed' : 'studio.clearFailed')"
@@ -268,6 +368,7 @@
     />
   </section>
 </template>
+
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -713,13 +814,59 @@ async function preview(turn: Turn) {
   border-radius: 0.75rem;
   overflow: hidden;
 }
-.studio-history {
+.studio-settings {
   display: flex;
   flex-direction: column;
+  gap: 0.75rem;
   min-width: 0;
   padding: 0.75rem;
   border-bottom: 1px solid rgb(148 163 184 / 25%);
   background: rgb(148 163 184 / 6%);
+}
+.studio-settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.studio-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.studio-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+.studio-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.studio-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.studio-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.studio-main-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid rgb(148 163 184 / 25%);
 }
 .studio-transcript {
   flex: 1;
@@ -728,9 +875,19 @@ async function preview(turn: Turn) {
   overflow-y: auto;
 }
 @media (min-width: 1024px) {
-  .studio-workspace { height: max(39rem, calc(100dvh - 10rem)); grid-template-rows: minmax(0, 1fr); }
-  .studio-workspace-image { grid-template-columns: 13rem minmax(0, 1fr); }
-  .studio-history { min-height: 0; border-bottom: 0; border-right: 1px solid rgb(148 163 184 / 25%); }
-  .studio-transcript { min-height: 0; }
+  .studio-workspace {
+    height: max(39rem, calc(100dvh - 10rem));
+    grid-template-columns: 21rem minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .studio-settings {
+    min-height: 0;
+    overflow-y: auto;
+    border-bottom: 0;
+    border-right: 1px solid rgb(148 163 184 / 25%);
+  }
+  .studio-transcript {
+    min-height: 0;
+  }
 }
 </style>

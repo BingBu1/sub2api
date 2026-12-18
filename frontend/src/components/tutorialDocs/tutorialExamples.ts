@@ -46,6 +46,8 @@ export function tutorialExamples(root: string, api: string, shell: TutorialShell
       model: 'zipkiwi/<model-id>',
     }, null, 2),
     models: request('models'),
+    usage: request('usage'),
+    billing: request('sub2api/billing'),
     responses: request('responses', { model: '<model-id>', input: 'Reply with: Connected' }),
     chat: request('chat/completions', { model: '<model-id>', messages: [{ role: 'user', content: 'Reply with: Connected' }] }),
     messages: request('messages', { model: '<model-id>', max_tokens: 128, messages: [{ role: 'user', content: 'Reply with: Connected' }] }, true),

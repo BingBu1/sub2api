@@ -219,6 +219,7 @@ export default {
     mySubscriptions: 'My Subscriptions',
     buySubscription: 'Recharge / Subscription',
     recharge: 'Recharge',
+    rechargeNow: 'Top up now',
     subscribe: 'Subscription',
     docs: 'Docs',
     myOrders: 'My Orders',
