@@ -35,10 +35,10 @@
       <p v-if="group.description" class="mt-2 text-sm text-gray-500 dark:text-dark-400">
         {{ group.description }}
       </p>
-      <p class="mt-2 text-xs leading-5 text-gray-500 dark:text-dark-400" data-testid="billing-price-note">
-        {{ t('modelPlaza.detail.billingPriceNote', {
-          currency: t(group.billing_currency === 'CNY' ? 'modelPlaza.currency.cny' : 'modelPlaza.currency.usd'),
-          rate: group.user_rate_multiplier ?? group.rate_multiplier
+
+      <p v-if="showImageBillingNote" class="mt-2 text-xs leading-5 text-gray-500 dark:text-dark-400" data-testid="billing-price-note">
+        {{ t('modelPlaza.detail.imageBillingPriceNote', {
+          currency: t(group.billing_currency === 'CNY' ? 'modelPlaza.currency.cny' : 'modelPlaza.currency.usd')
         }) }}
       </p>
       <p
@@ -97,6 +97,11 @@ const props = defineProps<{
 
 const { t } = useI18n()
 const appStore = useAppStore()
+
+const showImageBillingNote = computed(() =>
+  props.group.models.length > 0 &&
+    props.group.models.every((model) => model.pricing?.billing_mode === 'image')
+)
 
 /** 高峰窗口描述(含倍率与服务器时区标注);分组未启用高峰为空串。 */
 const peakWindow = computed(() => {

@@ -821,7 +821,7 @@ export default {
       subscription: 'Subscription'
     },
     detail: {
-      billingPriceNote: 'Priced in {currency} · Token prices include the {rate}× rate. Independent media rates and configured time windows are shown in the table.',
+      imageBillingPriceNote: 'Priced in {currency} · Billed per image at the listed price; the 1× rate is display-only.',
       noModels: 'No models configured for this group',
       noPricing: 'Pricing not configured',
       peakNote: 'Peak hours {window}: billing rate ×{multiplier}',

@@ -826,7 +826,7 @@ export default {
       subscription: '订阅'
     },
     detail: {
-      billingPriceNote: '{currency} · Token 实付价已含 {rate}× 倍率；媒体独立倍率及已配置时段以表内标注为准。',
+      imageBillingPriceNote: '{currency} · 按张收费，表内为每张实付价；1× 倍率仅作展示。',
       noModels: '该分组暂未配置模型',
       noPricing: '未配置定价',
       peakNote: '高峰时段 {window} 计费倍率 ×{multiplier}',

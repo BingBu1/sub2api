@@ -91,6 +91,30 @@ function mountSection(g: ModelPlazaGroup) {
 
 const NOTE = 'modelPlaza.detail.longContextDisabledNote'
 
+function imageGroup(): ModelPlazaGroup {
+  const model = ladderModel(1)
+  model.pricing = {
+    ...model.pricing!,
+    billing_mode: 'image',
+    per_request_price: 0.1
+  }
+  return group({ billing_currency: 'CNY', models: [model] })
+}
+
+describe('PlazaGroupSection 计费单位说明', () => {
+  it('按张计费的生图分组说明表内单张实付价，1×倍率仅作展示', () => {
+    const wrapper = mountSection(imageGroup())
+    expect(wrapper.get('[data-testid="billing-price-note"]').text()).toBe(
+      'modelPlaza.detail.imageBillingPriceNote'
+    )
+  })
+
+  it('不显示 Token 分组的通用计费说明', () => {
+    const wrapper = mountSection(group())
+    expect(wrapper.find('[data-testid="billing-price-note"]').exists()).toBe(false)
+  })
+})
+
 describe('PlazaGroupSection 长上下文说明', () => {
   it('passes video-specific rates to the pricing table', () => {
     const wrapper = mountSection(group({ video_rate_independent: true, video_rate_multiplier: 0 }))
