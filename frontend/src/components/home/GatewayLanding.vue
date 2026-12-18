@@ -78,7 +78,7 @@
               </div>
               <div class="telemetry-secondary"><span>{{ t('gateway.modelFamilies') }} · {{ t('gateway.expanding') }}</span><strong>{{ formattedOutputTPS }} <small><template v-if="formattedOutputTPS !== '—'">t/s · </template>{{ t('gateway.averageSpeed') }}</small></strong></div>
             </div>
-            <div class="telemetry-ranking"><div class="telemetry-ranking-heading"><strong>{{ t('gateway.popularModels') }}</strong><span>{{ t('gateway.illustrativeSuccessRate') }}</span></div><ol><li v-for="(model, index) in popularModels" :key="model.name"><span>0{{ index + 1 }}</span><strong>{{ model.name }}</strong><span>{{ model.successRate }}</span></li></ol><p>{{ t('gateway.popularModelsDemoNote') }}</p></div>
+            <div class="telemetry-ranking"><div class="telemetry-ranking-heading"><strong>{{ t('gateway.popularModels') }}</strong><span>{{ t('gateway.illustrativeSuccessRate') }}</span></div><ol><li v-for="(model, index) in popularModels" :key="model.name"><span>0{{ index + 1 }}</span><strong translate="no">{{ model.name }}</strong><span>{{ model.successRate }}</span></li></ol><p>{{ t('gateway.popularModelsDemoNote') }}</p></div>
           </div>
         </div>
       </section>
@@ -459,9 +459,9 @@ const visibleTokens = ref<number | null>(null)
 const telemetryError = ref(false)
 const telemetryLoading = ref(true)
 const popularModels = [
-  { name: 'Claude Opus 5.5', successRate: '100%' },
-  { name: 'ChatGPT 6.2 Sol', successRate: '99.8%' },
-  { name: 'Gemini 4 Carbon', successRate: '97.7%' },
+  { name: 'ChatGPT 6.3 astra', successRate: '100%' },
+  { name: 'Claude opus 5.5', successRate: '100%' },
+  { name: 'Gemini 4 Carbon', successRate: '100%' },
 ]
 const telemetryStatus = computed(() => telemetryError.value
   ? t('gateway.statisticsUnavailable')

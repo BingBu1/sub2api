@@ -338,6 +338,7 @@ import { useAppStore } from '@/stores'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 import { paymentAPI } from '@/api/payment'
 import { extractApiErrorMessage, extractI18nErrorMessage } from '@/utils/apiError'
+import { useWechatAlbum } from '@/components/payment/personalWechat'
 import { isMobileDevice } from '@/utils/device'
 import { hasPeakRate, formatPeakRateWindow, serverTimezoneLabel, type PeakRateFields } from '@/utils/peak-rate'
 import type { SubscriptionPlan, CheckoutInfoResponse, CreateOrderResult, OrderType, SubscriptionRenewalMode } from '@/types/payment'
@@ -1053,8 +1054,11 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
       return
     }
     if (decision.kind === 'redirect_waiting' && decision.paymentState.payUrl) {
+      const { paymentType, payUrl, qrCode } = decision.paymentState
+      // Keep this order on screen so WeChat can scan the provider's original QR.
+      if (useWechatAlbum(paymentType, payUrl, qrCode, navigator.userAgent)) return
       if (isMobileDevice()) {
-        window.location.href = decision.paymentState.payUrl
+        window.location.href = payUrl
         return
       }
       openWindow(decision.paymentState.payUrl)

@@ -176,16 +176,24 @@
         <div class="flex flex-col items-center space-y-4">
           <p class="text-lg font-semibold text-gray-900 dark:text-white">{{ scanTitle }}</p>
           <div :class="['relative rounded-lg border-2 p-4', qrBorderClass]">
-            <canvas ref="qrCanvas" class="mx-auto"></canvas>
+            <img
+              v-if="wechatAlbum && wechatImage"
+              :src="wechatImage"
+              :alt="scanTitle"
+              class="mx-auto h-auto w-[min(72vw,320px)] max-w-full"
+              style="-webkit-touch-callout: default"
+            />
+            <canvas v-else ref="qrCanvas" class="mx-auto"></canvas>
             <!-- Brand logo overlay -->
-            <div class="pointer-events-none absolute inset-0 flex items-center justify-center">
+            <div v-if="!wechatAlbum" class="pointer-events-none absolute inset-0 flex items-center justify-center">
               <span :class="['rounded-full p-2 shadow ring-2 ring-white', qrLogoBgClass]">
                 <img :src="qrLogoIcon" alt="" class="h-5 w-5 brightness-0 invert" />
               </span>
             </div>
           </div>
-          <p v-if="scanHint" class="text-center text-sm text-gray-500 dark:text-gray-400">{{ scanHint }}</p>
-          <button v-if="payUrl" class="btn btn-secondary text-sm" @click="reopenPopup">
+          <p v-if="scanHint" class="text-center text-sm" :class="wechatAlbum ? 'font-medium text-green-700 dark:text-green-400' : 'text-gray-500 dark:text-gray-400'">{{ scanHint }}</p>
+          <a v-if="wechatAlbum" href="weixin://" class="btn btn-secondary text-sm">{{ t('payment.qr.openPersonalWechat') }}</a>
+          <button v-else-if="payUrl" class="btn btn-secondary text-sm" @click="reopenPopup">
             {{ t('payment.qr.openPayWindow') }}
           </button>
         </div>
@@ -234,6 +242,7 @@ import { currencySymbol, formatPaymentAmount, normalizePaymentCurrency } from '@
 import type { PaymentOrder } from '@/types/payment'
 import Icon from '@/components/icons/Icon.vue'
 import QRCode from 'qrcode'
+import { useWechatAlbum } from './personalWechat'
 import alipayIcon from '@/assets/icons/alipay.svg'
 import wxpayIcon from '@/assets/icons/wxpay.svg'
 import paymentIcon from '@/assets/icons/payment.svg'
@@ -268,6 +277,7 @@ const appStore = useAppStore()
 
 const qrCanvas = ref<HTMLCanvasElement | null>(null)
 const qrUrl = ref('')
+const wechatImage = ref('')
 const remainingSeconds = ref(0)
 const cancelling = ref(false)
 const paidOrder = ref<PaymentOrder | null>(null)
@@ -298,6 +308,7 @@ const VERIFY_RETRY_MAX_ATTEMPTS = 6
 
 const isAlipay = computed(() => isBuiltInAlipayMethod(props.paymentType))
 const isWxpay = computed(() => isBuiltInWxpayMethod(props.paymentType))
+const wechatAlbum = computed(() => useWechatAlbum(props.paymentType, props.payUrl || '', props.qrCode, navigator.userAgent))
 const isMobileAlipayDeepLink = computed(() => props.mobileAlipayDeepLink === true && isAlipay.value && !!qrUrl.value)
 const showQRCode = computed(() => !!qrUrl.value && (!isMobileAlipayDeepLink.value || deepLinkFallbackVisible.value))
 
@@ -326,6 +337,7 @@ const scanTitle = computed(() => {
 })
 
 const scanHint = computed(() => {
+  if (wechatAlbum.value) return t('payment.qr.wechatSaveAndScanHint')
   if (isAlipay.value) return t('payment.qr.scanAlipayHint')
   if (isWxpay.value) return t('payment.qr.scanWxpayHint')
   return ''
@@ -364,12 +376,18 @@ function setOutcome(next: PaymentOutcome) {
 }
 
 async function renderQR() {
+  wechatImage.value = ''
   await nextTick()
   if (!showQRCode.value || !qrCanvas.value || !qrUrl.value) return
-  await QRCode.toCanvas(qrCanvas.value, qrUrl.value, {
-    width: 220, margin: 2,
+  const canvas = qrCanvas.value
+  const url = qrUrl.value
+  await QRCode.toCanvas(canvas, url, {
+    width: wechatAlbum.value ? 768 : 220, margin: wechatAlbum.value ? 4 : 2,
     errorCorrectionLevel: 'M',
   })
+  if (wechatAlbum.value && canvas === qrCanvas.value && url === qrUrl.value) {
+    wechatImage.value = canvas.toDataURL('image/png')
+  }
 }
 
 function updateDeepLinkState(state: AlipayDeepLinkState) {

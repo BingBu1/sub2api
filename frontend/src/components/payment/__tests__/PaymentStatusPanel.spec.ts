@@ -73,6 +73,34 @@ describe('PaymentStatusPanel', () => {
     vi.useRealTimers()
   })
 
+  it.each(['Android 12 HUAWEI Mobile', 'OpenHarmony 5.0 Phone'])('keeps the original QR and only opens WeChat without the order on %s', async userAgent => {
+    const ua = vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(userAgent)
+    const png = 'data:image/png;base64,iVBORw0KGgo='
+    const image = vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(png)
+    const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const qrCode = 'https://28548.z-pay.cn/pay/wxpay2/index2?O_id=123456&time=123&sign=private'
+    const wrapper = mount(PaymentStatusPanel, {
+      props: { orderId: 42, qrCode, payUrl: qrCode, paymentType: 'wxpay', expiresAt: '2099-01-01T12:30:00Z' },
+      global: { stubs: { Icon: true } },
+    })
+    try {
+      await flushPromises()
+      expect(toCanvas).toHaveBeenCalledWith(expect.anything(), qrCode, expect.anything())
+      expect(wrapper.findAll('a').map(link => link.attributes('href'))).toEqual(['weixin://'])
+      expect(wrapper.get('a').text()).toBe('payment.qr.openPersonalWechat')
+      expect(wrapper.text()).not.toContain('payment.qr.saveQRCode')
+      expect(wrapper.text()).toContain('payment.qr.wechatSaveAndScanHint')
+      expect(wrapper.get('img').attributes('src')).toBe(png)
+      expect(download).not.toHaveBeenCalled()
+      expect(wrapper.text()).not.toContain('payment.qr.openPayWindow')
+    } finally {
+      wrapper.unmount()
+      image.mockRestore()
+      download.mockRestore()
+      ua.mockRestore()
+    }
+  })
+
   it('treats RECHARGING as a successful terminal state', async () => {
     pollOrderStatus.mockResolvedValue(orderFactory('RECHARGING'))
 

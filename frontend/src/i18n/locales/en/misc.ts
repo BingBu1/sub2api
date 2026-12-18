@@ -382,6 +382,8 @@ export default {
       alipayFallbackHint: 'Try opening Alipay again, or save the QR code and scan it from your Alipay photo album',
       reopenAlipay: 'Open Alipay Again',
       saveQRCode: 'Save QR Code',
+      openPersonalWechat: 'Open WeChat',
+      wechatSaveAndScanHint: 'Press and hold to save the QR code or take a screenshot. Open WeChat, then tap Scan → Album to pay.',
       alipaySaveAndScanHint: 'Save the QR code, open Alipay Scan, then select it from your photo album',
     },
     orders: {
