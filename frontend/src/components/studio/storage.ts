@@ -13,6 +13,9 @@ export interface Turn {
   released?: boolean
   references?: string[]
   imageTask?: string
+  batch?: string
+  batchIndex?: number
+  batchState?: 'queued' | 'submitted' | 'generating'
   remoteVideo?: string
   error?: string
 }
