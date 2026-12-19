@@ -1,7 +1,7 @@
 <template>
-  <p v-if="!drawing" class="whitespace-pre-wrap break-words leading-relaxed">{{ text }}</p>
+  <ChatMarkdown v-if="!drawing" :text="text" />
   <div v-else class="space-y-2 break-words leading-relaxed">
-    <p v-if="drawing.before" class="whitespace-pre-wrap">{{ drawing.before }}</p>
+    <ChatMarkdown v-if="drawing.before" :text="drawing.before" />
     <img
       v-if="preview && !failed"
       :src="preview"
@@ -14,7 +14,7 @@
       <summary class="cursor-pointer text-primary-600 dark:text-primary-400">{{ t('studio.svgSource') }}</summary>
       <pre class="mt-2 max-h-56 overflow-auto rounded-lg bg-gray-100 p-3 text-xs dark:bg-dark-800">{{ text }}</pre>
     </details>
-    <p v-if="drawing.after" class="whitespace-pre-wrap">{{ drawing.after }}</p>
+    <ChatMarkdown v-if="drawing.after" :text="drawing.after" />
     <p v-if="!streaming" class="text-xs text-gray-500">
       {{ t('studio.svgHint') }}
       <RouterLink to="/studio/image" class="text-primary-600 underline dark:text-primary-400">{{ t('studio.openImage') }}</RouterLink>
@@ -25,6 +25,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import ChatMarkdown from './ChatMarkdown.vue'
 import { sanitizeSvg } from '@/utils/sanitize'
 
 const props = defineProps<{ text: string; streaming: boolean }>()

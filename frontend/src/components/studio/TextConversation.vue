@@ -1,8 +1,9 @@
 <template>
   <div
+    :style="mobile ? viewport : undefined"
     class="text-chat mx-auto grid max-w-7xl gap-4 lg:h-[calc(100dvh-8rem-1px)] lg:min-h-[32rem] lg:grid-cols-[17rem_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]"
   >
-    <aside class="chat-card flex min-h-0 min-w-0 flex-col gap-3 p-4" :aria-label="t('studio.history')">
+    <aside v-if="!mobile" class="chat-card flex min-h-0 min-w-0 flex-col gap-3 p-4" :aria-label="t('studio.history')">
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
           <p class="chat-eyebrow">ZIP CHAT</p>
@@ -52,7 +53,17 @@
     </aside>
 
     <section class="flex min-h-0 min-w-0 flex-col gap-3" @dragover.prevent @drop.prevent="attach($event.dataTransfer?.files)" @paste="paste">
-      <header class="chat-card flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+      <header v-if="mobile" class="mobile-bar">
+        <button type="button" :aria-label="t('studio.history')" @click="panel = 'drawer'"><Icon name="menu" size="lg" /></button>
+        <button type="button" class="mobile-model" :aria-label="t('studio.chatSettings')" @click="panel = 'sheet'">
+          <span class="min-w-0"><span class="block truncate">{{ model || t('studio.chooseChatModel') }}</span>
+            <small class="block truncate text-[11px] font-normal text-gray-500 dark:text-gray-400">{{ group?.name || t('studio.selectModelGroup') }}</small>
+          </span>
+          <Icon name="chevronDown" size="xs" class="shrink-0 text-gray-400" />
+        </button>
+        <button type="button" :disabled="busy" :aria-label="t('studio.newChat')" @click="startNew"><Icon name="edit" size="lg" /></button>
+      </header>
+      <header v-else class="chat-card flex flex-wrap items-center justify-between gap-3 px-5 py-3">
         <div class="min-w-0">
           <p class="chat-eyebrow">{{ t('studio.currentChat') }}</p>
           <h1 class="truncate text-lg font-bold">
@@ -67,11 +78,20 @@
 
       <div
         ref="transcript"
-        class="chat-card min-h-56 max-h-[55dvh] flex-1 overflow-y-auto px-4 py-6 sm:px-8 lg:min-h-0 lg:max-h-none"
+        :class="mobile ? 'mobile-transcript' : 'chat-card min-h-56 max-h-[55dvh] flex-1 overflow-y-auto px-4 py-6 sm:px-8 lg:min-h-0 lg:max-h-none'"
         @scroll="trackScroll"
       >
+        <div v-if="mobile && !visible.length" class="mobile-welcome">
+          <h2 class="text-2xl font-semibold tracking-tight">{{ t('studio.chatWelcome') }}</h2>
+          <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t('studio.chatWelcomeHint') }}</p>
+          <div class="mt-5 flex flex-wrap justify-center gap-2">
+            <button v-for="key in ['suggestPhoto', 'suggestCode', 'suggestPolish']" :key="key" type="button"
+              class="min-h-11 rounded-full border border-gray-200 px-3 text-[13px] dark:border-gray-700"
+              @click="suggest(t('studio.' + key))">{{ t('studio.' + key) }}</button>
+          </div>
+        </div>
         <div
-          v-if="!visible.length"
+          v-else-if="!visible.length"
           class="grid h-full min-h-44 place-content-center justify-items-center gap-3 text-center lg:min-h-0"
         >
           <span
@@ -84,7 +104,17 @@
         <div v-else class="mx-auto max-w-3xl space-y-6">
           <article v-for="item in visible" :key="item.id" class="space-y-4">
             <div class="flex justify-end">
-              <div
+              <div v-if="mobile" class="mobile-user" :aria-label="t('studio.me')">
+                <div v-if="item.imageCount" class="flex flex-wrap justify-end gap-1.5">
+                  <span v-if="item.imageCount > (photos.get(item.id)?.length || 0)" class="text-xs">{{ t('studio.imageCleared') }}</span>
+                  <button v-for="(blob, i) in photos.get(item.id)" :key="i" type="button" :aria-label="t('studio.batchPreview')"
+                    @click="preview = blob; panel = 'photo'">
+                    <ChatPhoto :blob="blob" :alt="t('studio.attachedImage', { n: i + 1 })" />
+                  </button>
+                </div>
+                <p v-if="item.prompt">{{ item.prompt }}</p>
+              </div>
+              <div v-else
                 class="max-w-[85%] rounded-2xl rounded-br-md bg-gray-900 px-4 py-2.5 text-white dark:bg-primary-700"
                 :aria-label="t('studio.me')"
               >
@@ -96,15 +126,17 @@
               </div>
             </div>
             <div class="flex gap-3">
-              <span
+              <span v-if="!mobile"
                 class="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full bg-primary-600 text-white"
                 aria-hidden="true"
               >
                 <Icon name="sparkles" size="sm" />
               </span>
               <div class="min-w-0 flex-1">
-                <p class="mb-1 text-xs text-gray-500">{{ t('studio.assistant') }} · {{ item.model }}</p>
+                <p v-if="!mobile" class="mb-1 text-xs text-gray-500">{{ t('studio.assistant') }} · {{ item.model }}</p>
                 <ChatAnswer :text="item.answer" :streaming="inFlight === item.id" />
+                <button v-if="mobile && item.answer && inFlight !== item.id" type="button" class="grid h-11 w-11 place-items-center text-gray-500 dark:text-gray-400 -ml-3"
+                  :aria-label="t('common.copy')" @click="copyAnswer(item)"><Icon :name="copied === item.id ? 'check' : 'copy'" size="sm" /></button>
                 <p
                   v-if="!item.complete"
                   role="status"
@@ -119,10 +151,35 @@
         </div>
       </div>
 
-      <form class="chat-card space-y-3 p-4" @submit.prevent="send">
-        <div class="flex flex-wrap items-end gap-3">
-          <StudioGroupPicker ref="groupPicker" class="chat-field" @catalog="catalog = $event" :owner="owner" mode="chat" :disabled="busy || attaching" @select="selected = $event" />
-          <label class="chat-field chat-field-wide">
+      <form :class="mobile ? 'mobile-form' : 'chat-card space-y-3 p-4'" @submit.prevent="send">
+        <div :class="mobile ? 'mobile-picker' : 'flex flex-wrap items-end gap-3'">
+          <StudioGroupPicker ref="groupPicker" :class="mobile ? 'w-full' : 'chat-field'" @catalog="catalog = $event" :owner="owner" mode="chat" :disabled="busy || attaching" @select="selected = $event">
+            <template v-if="mobile" #default="picker">
+              <ChatMobilePanel :open="panel === 'sheet'" kind="sheet" :label="t('studio.chatSettings')" @close="panel = null">
+                <h3 class="sheet-title">{{ t('studio.modelGroupLabel') }}</h3>
+                <div class="sheet-options">
+                  <p v-if="!picker.groups.length">{{ picker.placeholder }}</p>
+                  <button v-for="option in picker.groups" :key="option.id" type="button" :aria-pressed="picker.selected === option.id"
+                    :disabled="busy || attaching || picker.resolving" @click="picker.choose(option.id)">
+                    {{ option.name }}<Icon v-if="picker.selected === option.id" name="check" />
+                  </button>
+                </div>
+                <h3 class="sheet-title mt-4">{{ t('studio.model') }}</h3>
+                <p v-if="picker.failure" role="alert">{{ picker.failure }}
+                  <button type="button" class="min-h-11 underline" @click="picker.retry">{{ t('studio.tryAgain') }}</button>
+                </p>
+                <p v-if="modelWarning" role="alert">{{ t('studio.chatModelError') }}
+                  <button type="button" class="min-h-11 underline" @click="modelRefresh++">{{ t('studio.tryAgain') }}</button>
+                </p>
+                <div class="sheet-options">
+                  <p v-if="!models.length">{{ t(picker.resolving || fetchingModels ? 'studio.loading' : group ? 'studio.noChatModel' : 'studio.chooseChatModel') }}</p>
+                  <button v-for="id in models" :key="id" type="button" :aria-pressed="model === id" :disabled="busy || fetchingModels"
+                    @click="model = id; panel = null">{{ id }}<Icon v-if="model === id" name="check" /></button>
+                </div>
+              </ChatMobilePanel>
+            </template>
+          </StudioGroupPicker>
+          <label v-if="!mobile" class="chat-field chat-field-wide">
             <span>{{ t('studio.model') }}</span>
             <select
               v-model="model"
@@ -140,42 +197,53 @@
           {{ t('studio.chatModelError') }}
           <button type="button" class="underline" @click="modelRefresh++">{{ t('studio.tryAgain') }}</button>
         </p>
-        <div v-if="attachments.length" class="flex flex-wrap gap-2">
-          <div v-for="(blob, i) in attachments" :key="i" class="relative">
-            <ChatPhoto :blob="blob" :alt="t('studio.attachedImage', { n: i + 1 })" />
-            <button type="button" class="absolute -right-1 -top-1 grid h-6 w-6 place-items-center rounded-full bg-gray-900 text-white"
-              :aria-label="t('studio.removeImage', { n: i + 1 })" :disabled="busy || attaching" @click="removeImage(i)">
-              <Icon name="x" size="sm" />
+        <div :class="mobile ? 'mobile-capsule' : 'space-y-3'">
+          <div v-if="attachments.length" class="chat-thumbs flex flex-wrap gap-2">
+            <div v-for="(blob, i) in attachments" :key="i" class="relative">
+              <ChatPhoto :blob="blob" :alt="t('studio.attachedImage', { n: i + 1 })" />
+              <button type="button" class="absolute -right-1 -top-1 grid h-6 w-6 place-items-center rounded-full bg-gray-900 text-white"
+                :aria-label="t('studio.removeImage', { n: i + 1 })" :disabled="busy || attaching" @click="removeImage(i)">
+                <Icon name="x" size="sm" />
+              </button>
+            </div>
+          </div>
+          <div :class="mobile ? 'mobile-row' : 'flex items-start gap-2'">
+            <button type="button" class="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-gray-200 text-primary-600 hover:bg-primary-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-dark-600 dark:text-primary-300 dark:hover:bg-dark-700"
+              :disabled="busy || attaching || !supported || attachments.length >= chatImageLimit"
+              :aria-label="t('studio.attachImages')" :title="t('studio.attachImages')" @click="fileInput?.click()">
+              <Icon name="plus" size="md" />
             </button>
+            <input ref="fileInput" type="file" accept="image/*" multiple hidden @change="pickImages" />
+            <textarea
+              ref="input"
+              v-model="draft"
+              :required="!attachments.length"
+              :disabled="preparing"
+              maxlength="32000"
+              :rows="mobile ? 1 : 3"
+              class="chat-input"
+              :aria-label="t('studio.ask')"
+              :placeholder="t(mobile ? 'studio.chatPlaceholder' : 'studio.ask')"
+              @keydown.enter.exact="!$event.isComposing && ($event.preventDefault(), send())"
+              @keydown.ctrl.enter.prevent="send"
+              @keydown.meta.enter.prevent="send"
+            />
+            <template v-if="mobile">
+              <button v-if="busy" type="button" class="mobile-send" :aria-label="t('studio.stopText')" @click="controller?.abort()">
+                <span><i class="h-3 w-3 rounded-sm bg-white" /></span>
+              </button>
+              <button v-else type="submit" class="mobile-send" :aria-label="t('studio.sendText')" :disabled="!canSend">
+                <span><Icon name="arrowUp" :stroke-width="2.2" /></span>
+              </button>
+            </template>
           </div>
         </div>
-        <div class="flex items-start gap-2">
-          <button type="button" class="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-gray-200 text-primary-600 hover:bg-primary-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-dark-600 dark:text-primary-300 dark:hover:bg-dark-700"
-            :disabled="busy || attaching || !supported || attachments.length >= chatImageLimit"
-            :aria-label="t('studio.attachImages')" :title="t('studio.attachImages')" @click="fileInput?.click()">
-            <Icon name="plus" size="md" />
-          </button>
-          <input ref="fileInput" type="file" accept="image/*" multiple hidden @change="pickImages" />
-          <textarea
-            v-model="draft"
-            :required="!attachments.length"
-            :disabled="preparing"
-            maxlength="32000"
-            rows="3"
-            class="chat-input"
-            :aria-label="t('studio.ask')"
-            :placeholder="t('studio.ask')"
-            @keydown.enter.exact="!$event.isComposing && ($event.preventDefault(), send())"
-            @keydown.ctrl.enter.prevent="send"
-            @keydown.meta.enter.prevent="send"
-          />
-        </div>
-        <p v-if="group" class="text-xs text-gray-500 dark:text-gray-400" role="status">
+        <p v-if="group && (!mobile || !supported || attaching || attachments.length || visible.some(row => row.imageCount))" class="text-xs text-gray-500 dark:text-gray-400" role="status">
           {{ t(!supported ? 'studio.unsupportedImages' : attaching ? 'studio.processingImages' : 'studio.chatImageHint') }}
         </p>
         <p v-if="storageWarning" class="text-xs text-amber-600 dark:text-amber-400">{{ t('studio.chatLocalWarning') }}</p>
         <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
-        <div class="flex items-center justify-between gap-3">
+        <div v-if="!mobile" class="flex items-center justify-between gap-3">
           <span class="min-w-0 text-xs text-gray-500">{{ t('studio.enterHint') }} · {{ t('studio.groupBilling') }}</span>
           <button v-if="busy" type="button" class="chat-send is-stop" @click="controller?.abort()">
             {{ t('studio.stopText') }}
@@ -186,6 +254,15 @@
         </div>
       </form>
     </section>
+    <template v-if="mobile">
+      <ChatMobilePanel :open="panel === 'drawer'" kind="drawer" :label="t('studio.history')" @close="panel = null">
+        <ChatMobileHistory :items="history" :active="active" :busy="busy" @select="id => { selectThread(id); panel = null }"
+          @new="startNew(); panel = null" @remove="id => { panel = null; deleting = id }" />
+      </ChatMobilePanel>
+      <ChatMobilePanel :open="panel === 'photo'" kind="photo" :label="t('studio.batchPreview')" @close="panel = null">
+        <ChatPhoto v-if="preview" :blob="preview" :alt="t('studio.batchPreview')" class="!h-full !w-full !rounded-none !border-0 !object-contain" />
+      </ChatMobilePanel>
+    </template>
     <ConfirmDialog
       :show="!!deleting"
       :title="t('studio.deleteChat')"
@@ -206,6 +283,9 @@ import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import ChatAnswer from './ChatAnswer.vue'
 import StudioGroupPicker from './StudioGroupPicker.vue'
 import ChatPhoto from './ChatPhoto.vue'
+import ChatMobileHistory from './ChatMobileHistory.vue'
+import ChatMobilePanel from './ChatMobilePanel.vue'
+import { useEventListener, useMediaQuery, useResizeObserver } from '@vueuse/core'
 import { acceptsImages, chatImageLimit, compressChatImage, imageSlots, type ChatPhotos } from './chatImages'
 import { initialModel, studioModelMatches, type StudioGroup } from './studioGroup'
 import type { ApiKey } from '@/types'
@@ -214,7 +294,8 @@ import { readItems, removeItems, saveChatPhotos, saveItem } from './storage'
 import { chatMessages, textReply, type Exchange } from './textReply'
 const { owner } = defineProps<{ owner: number }>(),
   { t } = useI18n()
-const records = ref<Exchange[]>([]),
+const records = ref<Exchange[]>([])
+const created = new Map<string, number>(),
   active = ref<string>(crypto.randomUUID()),
   draft = ref(''),
   deleting = ref(''),
@@ -275,9 +356,12 @@ async function attach(files?: FileList) {
 }
 const visible = computed(() => records.value.filter((r) => r.thread === active.value))
 const history = computed(() => {
-  const titles = new Map<string, string>()
-  for (const row of records.value) if (!titles.has(row.thread)) titles.set(row.thread, row.prompt || t('studio.imageMessage'))
-  return [...titles].reverse().map(([id, title]) => ({ id, title }))
+  const threads = new Map<string, { id: string; title: string; at: number }>()
+  for (const row of records.value) {
+    const title = threads.get(row.thread)?.title || row.prompt || t('studio.imageMessage')
+    threads.set(row.thread, { id: row.thread, title, at: created.get(row.id) ?? Date.now() })
+  }
+  return [...threads.values()].reverse()
 })
 const inFlight = ref(''),
   busy = computed(() => !!inFlight.value),
@@ -296,6 +380,54 @@ function scrollEnd() {
     if (el && follow) el.scrollTop = el.scrollHeight
   })
 }
+const desktop = useMediaQuery('(min-width: 1024px)')
+const mobile = computed(() => !desktop.value)
+const panel = ref<'drawer' | 'sheet' | 'photo' | null>(null)
+const preview = ref<Blob>()
+watch(panel, value => { if (value !== 'photo') preview.value = undefined })
+const input = ref<HTMLTextAreaElement>()
+const viewport = ref<Record<string, string>>({})
+const copied = ref('')
+let copyTimer: ReturnType<typeof setTimeout>
+async function copyAnswer(item: Exchange) {
+  try {
+    await navigator.clipboard.writeText(item.answer)
+    copied.value = item.id
+    clearTimeout(copyTimer)
+    copyTimer = setTimeout(() => { copied.value = '' }, 1800)
+  } catch {
+    error.value = t('common.copyFailed')
+  }
+}
+onBeforeUnmount(() => clearTimeout(copyTimer))
+function suggest(text: string) {
+  if (!draft.value.trim()) draft.value = text
+  input.value?.focus({ preventScroll: true })
+}
+function resizeInput() {
+  const el = input.value
+  if (!el) return
+  el.style.height = ''
+  if (mobile.value) el.style.height = `${el.scrollHeight}px`
+}
+function measureViewport() {
+  if (!mobile.value) return
+  const vv = window.visualViewport
+  if (vv && vv.scale === 1) {
+    viewport.value = { '--chat-height': `${vv.height}px`, '--chat-top': `${vv.offsetTop}px` }
+  }
+  resizeInput()
+}
+watch(mobile, () => {
+  panel.value = null
+  resizeInput()
+  measureViewport()
+}, { flush: 'post' })
+watch(draft, resizeInput, { flush: 'post' })
+useEventListener(window.visualViewport, 'resize', measureViewport)
+useEventListener(window.visualViewport, 'scroll', measureViewport)
+useResizeObserver(transcript, () => { if (mobile.value) scrollEnd() })
+onMounted(measureViewport)
 function selectThread(id: string) {
   active.value = id
   attachments.value = []
@@ -352,7 +484,7 @@ watch([selected, modelRefresh, catalog], async ([k, , preview], _, cleanup) => {
 })
 onMounted(async () => {
   try {
-    records.value = await readItems<Exchange>(owner, collection)
+    records.value = await readItems<Exchange>(owner, collection, created)
     const images = await readItems<ChatPhotos>(owner, 'chat-images')
     photos.value = new Map(images.map(item => [item.id, item.photos]))
   } catch {
@@ -384,6 +516,7 @@ async function send() {
     if (!key || request.signal.aborted) return
     const messages = await chatMessages(visible.value, prompt, images, photos.value, supported.value)
     if (request.signal.aborted) return
+    created.set(row.id, Date.now())
     records.value.push(row)
     const stored = records.value[records.value.length - 1]
     if (images.length) photos.value.set(row.id, images)
@@ -443,6 +576,7 @@ async function send() {
 }
 </script>
 
+<style scoped src="./chatMobile.css"></style>
 <style scoped>
 .chat-card {
   border: 1px solid rgb(229 231 235);
