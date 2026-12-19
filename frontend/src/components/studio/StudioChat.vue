@@ -4,13 +4,16 @@
     <aside class="studio-panel studio-settings" :aria-label="t('studio.settings')">
       <form
         class="studio-form"
-        @submit.prevent="send"
+        @submit.prevent="batch ? sendBatch() : send()"
         @dragover.prevent="supportsReferences && !busy"
         @drop.prevent="attachFiles($event.dataTransfer?.files)"
         @paste="pasteFiles"
       >
         <header class="studio-panel-head">
-          <h2>{{ t('studio.settings') }}</h2>
+          <h2>
+            {{ t('studio.settings') }}
+            <span v-if="batch" class="studio-batch-tag">{{ t('studio.batchTag') }}</span>
+          </h2>
           <span class="studio-engine" :title="model || undefined">{{
             mode === 'image'
               ? geminiImage
@@ -221,7 +224,7 @@
           </div>
         </div>
 
-        <label v-if="mode === 'image' && reusableImage && !references.length" class="studio-option">
+        <label v-if="mode === 'image' && !batch && reusableImage && !references.length" class="studio-option">
           <input v-model="withContext" type="checkbox" :disabled="busy" />
           <span>{{ t('studio.usePrevious') }}</span>
         </label>
@@ -233,8 +236,9 @@
         <!-- 提示词 -->
         <label class="studio-field">
           <span class="studio-label studio-label-row">
-            {{ t('studio.prompt') }}
-            <span class="studio-count">{{ prompt.length }} / 12000</span>
+            {{ t(batch ? 'studio.batchPrompt' : 'studio.prompt') }}
+            <span v-if="batch" class="studio-count" :class="{ 'is-over': batchLines.length > batchLimit }">{{ t('studio.batchLines', { count: batchLines.length, limit: batchLimit }) }}</span>
+            <span v-else class="studio-count">{{ prompt.length }} / 12000</span>
           </span>
           <textarea
             v-model="prompt"
@@ -243,11 +247,13 @@
             rows="5"
             class="input studio-prompt"
             :aria-label="t('studio.prompt')"
-            :placeholder="t(mode === 'image' ? 'studio.emptyImage' : 'studio.emptyVideo')"
+            :placeholder="t(batch ? 'studio.batchPlaceholder' : mode === 'image' ? 'studio.emptyImage' : 'studio.emptyVideo')"
             :disabled="busy || loading"
-            @keydown="promptKeydown"
+            @keydown="batch || promptKeydown($event)"
           />
         </label>
+        <p v-if="batch && batchLines.length > batchLimit" role="alert" class="studio-error">{{ t('studio.batchTooMany', { limit: batchLimit }) }}</p>
+        <p v-else-if="batch" class="studio-hint">{{ t('studio.batchNote', { concurrency: batchConcurrency }) }}</p>
 
         <div v-if="seedreamImage && /[@＠]$/.test(prompt) && references.length" class="flex flex-wrap gap-2" :aria-label="t('studio.referenceImage')">
           <button v-for="(src, index) in references" :key="index" class="btn btn-secondary btn-sm" type="button" @click="mentionReference(index)">
@@ -259,8 +265,12 @@
           {{ error || t('studio.seedreamReferenceFormat') }}
         </p>
 
-        <button type="submit" class="studio-submit" :disabled="!canSend">
-          {{ t(busy ? 'studio.sending' : mode === 'video' ? 'studio.generateVideo' : 'studio.send') }}
+        <button type="submit" class="studio-submit" :disabled="batch ? !canSendBatch : !canSend">
+          <template v-if="batchProgress">{{ t('studio.batchProgress', batchProgress) }}</template>
+          <template v-else-if="batch && !busy">{{
+            t('studio.batchSubmit', { count: batchLines.length, images: batchLines.length * batchImagesPerLine })
+          }}</template>
+          <template v-else>{{ t(busy ? 'studio.sending' : mode === 'video' ? 'studio.generateVideo' : 'studio.send') }}</template>
         </button>
 
         <section class="studio-billing" :aria-label="t('studio.billingTitle')">
@@ -284,7 +294,9 @@
             aria-hidden="true"
           ></span>
           {{
-            busy || visible.some((turn) => turn.status === 'pending' || turn.status === 'sending')
+            batchProgress
+              ? t('studio.batchProgress', batchProgress)
+              : busy || visible.some((turn) => turn.status === 'pending' || turn.status === 'sending')
               ? t('studio.generatingNow')
               : visible.length
                 ? t('studio.turnCount', { count: visible.length })
@@ -425,7 +437,7 @@ import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import type { ApiKey } from '@/types'
 import { readItems, removeItems, saveItem, safeRemote, type Mode, type Turn } from './storage'
 import { checkImage, checkVideo, generateImage, isGrokVideo, isSeedance, isSeedreamImage, isSeedreamReference, listModels, loadVideo, submitSeedreamImage, submitVideo, uploadedImage, videoReference } from './gateway'
-const props = defineProps<{ owner: number; mode: Mode }>()
+const props = defineProps<{ owner: number; mode: Mode; batch?: boolean }>()
 const route = useRoute(),
   { t } = useI18n()
 const keys = ref<ApiKey[]>([]),
@@ -695,6 +707,105 @@ async function attachFiles(files?: ArrayLike<File>) {
     attaching.value = false
   }
 }
+function imageRequestOptions(selected: ApiKey) {
+  return {
+    platform: selected.group?.platform,
+    // Media2 supports returning image bytes so saved Nano Banana turns survive URL expiry.
+    inlineDelivery: geminiImage.value && selected.group_id === 20,
+    ...(geminiImage.value && (geminiSize.value || geminiRatio.value) ? {
+      imageConfig: { imageSize: geminiSize.value || undefined, aspectRatio: geminiRatio.value || undefined }
+    } : {}),
+    ...(imageControls.value ? { size: imageSize.value, quality: gptImage.value ? imageQuality.value : undefined, count: imageCount.value } : {})
+  }
+}
+function seedreamRequestOptions() {
+  return { resolution: seedreamResolution.value, ratio: seedreamRatio.value, count: seedreamCount.value }
+}
+/** Resolves @参考图N mentions for Seedream; undefined when a mention has no matching reference. */
+function seedreamRequestPrompt(text: string, inputs: readonly string[]) {
+  const mentions = /[@＠](?:参考图|reference(?: image)?)([0-9]*)/gi
+  if ([...text.matchAll(mentions)].some(match => !inputs.length || (match[1] && (+match[1] < 1 || +match[1] > inputs.length)))) return undefined
+  return text.replace(mentions, (_, number) => number ? `图${number}` : (inputs.length === 1 ? '图1' : '参考图片'))
+}
+
+// Batch mode (image studio only): one prompt per line, each sent through the same
+// single-image request as send(), at most batchConcurrency at a time.
+const batchLimit = 20
+const batchConcurrency = 3
+const batchLines = computed(() => prompt.value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean))
+const batchImagesPerLine = computed(() => seedreamImage.value ? seedreamCount.value : imageControls.value ? imageCount.value : 1)
+const batchProgress = ref<{ done: number; total: number }>()
+const canSendBatch = computed(() =>
+  props.batch === true && props.mode === 'image' && canSend.value && batchLines.value.length <= batchLimit
+)
+async function generateBatchLine(selected: ApiKey, modelId: string, text: string, previous: string[] | undefined) {
+  const seedream = isSeedreamImage(modelId)
+  const requestPrompt = seedream ? seedreamRequestPrompt(text, previous || []) : text
+  if (requestPrompt === undefined) {
+    error.value = t('studio.missingReference')
+    return false
+  }
+  const id = crypto.randomUUID()
+  turns.value.push({
+    id,
+    thread: thread.value,
+    keyId: selected.id,
+    model: modelId,
+    prompt: text,
+    ...(seedream && previous ? { references: [...previous] } : {}),
+    status: 'sending'
+  })
+  const turn = turns.value[turns.value.length - 1]
+  if (!(await save(turn))) {
+    turns.value = turns.value.filter((item) => item.id !== id)
+    return false
+  }
+  try {
+    if (seedream) {
+      turn.imageTask = await submitSeedreamImage(selected.key, modelId, requestPrompt, previous, lifetime.signal, seedreamRequestOptions())
+      turn.status = 'pending'
+    } else {
+      turn.images = await generateImage(selected.key, modelId, requestPrompt, previous, lifetime.signal, imageRequestOptions(selected))
+      turn.status = 'ready'
+    }
+    return true
+  } catch (e) {
+    if (lifetime.signal.aborted) return false
+    turn.status = 'failed'
+    turn.error = message(e)
+    return false
+  } finally {
+    if (!lifetime.signal.aborted) await save(turn)
+  }
+}
+async function sendBatch() {
+  const selected = key.value, modelId = model.value.trim(), lines = [...batchLines.value]
+  if (!selected || !canSendBatch.value) return
+  busy.value = true
+  following = true
+  error.value = ''
+  const previous = references.value.length ? [...references.value] : undefined
+  const failed = new Set<number>()
+  batchProgress.value = { done: 0, total: lines.length }
+  let next = 0
+  const worker = async () => {
+    while (next < lines.length && !lifetime.signal.aborted) {
+      const index = next++
+      if (!(await generateBatchLine(selected, modelId, lines[index], previous))) failed.add(index)
+      if (batchProgress.value) batchProgress.value.done++
+    }
+  }
+  try {
+    await Promise.all(Array.from({ length: Math.min(batchConcurrency, lines.length) }, worker))
+  } finally {
+    if (!lifetime.signal.aborted) {
+      // Keep only the lines that did not produce a result so they can be retried.
+      prompt.value = lines.filter((_, index) => failed.has(index)).join('\n')
+    }
+    batchProgress.value = undefined
+    busy.value = false
+  }
+}
 async function send() {
   const selected = key.value, text = prompt.value.trim(), modelId = model.value.trim()
   if (!selected || !canSend.value) return
@@ -746,20 +857,10 @@ async function send() {
   }
   try {
     if (props.mode === 'image' && isSeedreamImage(modelId)) {
-      turn.imageTask = await submitSeedreamImage(selected.key, modelId, requestPrompt, previous, lifetime.signal, {
-        resolution: seedreamResolution.value, ratio: seedreamRatio.value, count: seedreamCount.value
-      })
+      turn.imageTask = await submitSeedreamImage(selected.key, modelId, requestPrompt, previous, lifetime.signal, seedreamRequestOptions())
       turn.status = 'pending'
     } else if (props.mode === 'image') {
-      turn.images = await generateImage(selected.key, modelId, text, previous, lifetime.signal, {
-        platform: selected.group?.platform,
-        // Media2 supports returning image bytes so saved Nano Banana turns survive URL expiry.
-        inlineDelivery: geminiImage.value && selected.group_id === 20,
-        ...(geminiImage.value && (geminiSize.value || geminiRatio.value) ? {
-          imageConfig: { imageSize: geminiSize.value || undefined, aspectRatio: geminiRatio.value || undefined }
-        } : {}),
-        ...(imageControls.value ? { size: imageSize.value, quality: gptImage.value ? imageQuality.value : undefined, count: imageCount.value } : {})
-      })
+      turn.images = await generateImage(selected.key, modelId, text, previous, lifetime.signal, imageRequestOptions(selected))
       turn.status = 'ready'
     } else {
       turn.task = await submitVideo(
@@ -907,6 +1008,18 @@ async function preview(turn: Turn) {
   font-size: 1rem;
   font-weight: 700;
   color: var(--ink);
+}
+.studio-batch-tag {
+  margin-left: 0.375rem;
+  padding: 0.0625rem 0.5rem;
+  border-radius: 9999px;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  vertical-align: 0.125rem;
+  @apply bg-primary-50 text-primary-700 dark:bg-primary-900/40 dark:text-primary-300;
+}
+.studio-count.is-over {
+  @apply font-bold text-red-600 dark:text-red-400;
 }
 .studio-engine {
   max-width: 11rem;

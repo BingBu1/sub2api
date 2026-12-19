@@ -8,7 +8,7 @@
             <span class="studio-hero-title-ink">Zip</span>
             <span class="studio-hero-title-accent">{{ heroTitle }}</span>
           </h1>
-          <p class="studio-hero-lead">{{ t(`studio.hero.${mode}.lead`) }}</p>
+          <p class="studio-hero-lead">{{ t(batch ? 'studio.hero.image.batchLead' : `studio.hero.${mode}.lead`) }}</p>
         </div>
         <div v-if="mode !== 'canvas'" class="studio-hero-meta" aria-hidden="true">
           <span>{{ t('studio.hero.engines') }}</span>
@@ -16,11 +16,18 @@
         </div>
         <div class="studio-hero-actions">
           <RouterLink
+            v-if="mode === 'image'"
+            :to="batch ? '/studio/image' : { path: '/studio/image', query: { batch: '1' } }"
+            class="studio-action is-toggle"
+          >
+            <Icon :name="batch ? 'sparkles' : 'grid'" size="sm" />{{ t(batch ? 'studio.singleMode' : 'studio.batchImage') }}
+          </RouterLink>
+          <RouterLink
             v-if="mode === 'image' && canUseBatchImage && !auth.isSimpleMode"
             to="/batch-image"
             class="studio-action"
           >
-            <Icon name="grid" size="sm" />{{ t('studio.batchImage') }}
+            <Icon name="clock" size="sm" />{{ t('studio.batchTasks') }}
           </RouterLink>
           <RouterLink to="/api-docs" class="studio-action">
             <Icon name="document" size="sm" />{{ t('studio.apiDocs') }}
@@ -28,13 +35,14 @@
         </div>
       </header>
       <StudioCanvas v-if="mode === 'canvas'" :owner="auth.user.id" />
-      <StudioChat v-else :key="mode" :owner="auth.user.id" :mode="mode" />
+      <StudioChat v-else :key="mode" :owner="auth.user.id" :mode="mode" :batch="batch" />
     </main>
   </AppLayout>
 </template>
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useBatchImageAccess } from '@/composables/useBatchImageAccess'
 import AppLayout from '@/components/layout/AppLayout.vue'
@@ -45,6 +53,8 @@ const props = defineProps<{ mode: 'image' | 'video' | 'canvas' }>()
 const auth = useAuthStore(),
   { t } = useI18n(),
   { canUseBatchImage, refreshBatchImageAccess } = useBatchImageAccess()
+const route = useRoute()
+const batch = computed(() => props.mode === 'image' && route.query.batch === '1')
 const heroTitle = computed(() => ({ image: 'Image Studio', video: 'Video Studio', canvas: 'Canvas' })[props.mode])
 const engines = computed(
   () =>
@@ -165,6 +175,9 @@ onMounted(() => void refreshBatchImageAccess())
     border-color 0.15s,
     box-shadow 0.15s;
   @apply border-primary-200 bg-white text-primary-700 dark:border-primary-800 dark:bg-dark-800 dark:text-primary-300;
+}
+.studio-action.is-toggle {
+  @apply bg-primary-50 dark:bg-primary-900/30;
 }
 .studio-action:hover {
   box-shadow:
