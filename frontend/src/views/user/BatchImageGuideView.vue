@@ -762,6 +762,7 @@ import Select, { type SelectOption } from '@/components/common/Select.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useClipboard } from '@/composables/useClipboard'
+import { keyAllowsBatchImage } from '@/composables/useBatchImageAccess'
 import { getPersistedPageSize, setPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { useAppStore } from '@/stores/app'
 import { keysAPI } from '@/api'
@@ -937,13 +938,7 @@ let promptPopoverCloseTimer: ReturnType<typeof setTimeout> | null = null
 let promptPopoverOpenTimer: ReturnType<typeof setTimeout> | null = null
 let activePromptPopoverTarget: HTMLElement | null = null
 
-const geminiApiKeys = computed(() =>
-  apiKeys.value.filter((key) =>
-    key.status === 'active' &&
-    key.group?.platform === 'gemini' &&
-    key.group?.allow_batch_image_generation === true,
-  ),
-)
+const geminiApiKeys = computed(() => apiKeys.value.filter(keyAllowsBatchImage))
 
 const selectedApiKey = computed(() =>
   geminiApiKeys.value.find((key) => key.id === Number(form.apiKeyId)) || null,
@@ -1505,13 +1500,19 @@ async function loadBatchJobs() {
   closeMoreMenu()
   try {
     const options = listOptions()
-    const results = await Promise.all(keys.map(async (key) => {
+    // One unusable key (for example a key whose group was disabled) must not hide the
+    // jobs of every other key, so each key is loaded independently.
+    const settled = await Promise.allSettled(keys.map(async (key) => {
       const result = await listBatchImageJobs(key.key, options)
       return {
         hasMore: Boolean(result.has_more),
         rows: (result.data || []).map(job => toJobRow(job, key)),
       }
     }))
+    const results = settled.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
+    const failed = settled.find((result): result is PromiseRejectedResult => result.status === 'rejected')
+    if (!results.length && failed) throw failed.reason
+    if (failed) appStore.showWarning(batchImageErrorMessage(failed.reason, batchImageText('loadJobsFailed')))
     batchJobs.value = applyChildCounts(results
       .flatMap(result => result.rows)
       .sort((a, b) => b.created_at - a.created_at)
