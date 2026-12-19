@@ -191,6 +191,12 @@ func (u *ImageResultUploader) decodeImageDataURL(rawURL string) ([]byte, string,
 	return data, contentType, nil
 }
 
+type imageDownloadStatus int
+
+func (status imageDownloadStatus) Error() string {
+	return fmt.Sprintf("download image: unexpected status %d", status)
+}
+
 func (u *ImageResultUploader) download(ctx context.Context, rawURL string) ([]byte, string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
@@ -202,7 +208,7 @@ func (u *ImageResultUploader) download(ctx context.Context, rawURL string) ([]by
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return nil, "", fmt.Errorf("download image: unexpected status %d", resp.StatusCode)
+		return nil, "", imageDownloadStatus(resp.StatusCode)
 	}
 	limit := u.maxDownloadBytes
 	if limit <= 0 {

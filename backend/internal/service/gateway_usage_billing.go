@@ -219,7 +219,7 @@ func resolveUsageBillingRequestID(ctx context.Context, upstreamRequestID string)
 	// Forced durable money-event IDs must win over client/local context IDs so
 	// standalone web_search / async video cannot collapse under a reused client id.
 	if requestID := strings.TrimSpace(upstreamRequestID); requestID != "" {
-		if isForcedUsageBillingRequestID(requestID) {
+		if isForcedUsageBillingRequestID(requestID) && (!strings.HasPrefix(requestID, "image_task:") || ImageTaskBillingRequestID(ctx) == requestID) {
 			return requestID
 		}
 	}
@@ -239,7 +239,8 @@ func resolveUsageBillingRequestID(ctx context.Context, upstreamRequestID string)
 
 func isForcedUsageBillingRequestID(requestID string) bool {
 	id := strings.TrimSpace(requestID)
-	return strings.HasPrefix(id, "web_search:") ||
+	return strings.HasPrefix(id, "image_task:") ||
+		strings.HasPrefix(id, "web_search:") ||
 		strings.HasPrefix(id, "grok-video:") ||
 		strings.HasPrefix(id, "grok_audio:") ||
 		strings.HasPrefix(id, "grok_realtime:") ||
@@ -389,6 +390,14 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 	}
 
 	finalizePostUsageBilling(billingCtx, p, deps, result)
+	if bill := imageBillingFrom(ctx); bill != nil && cmd.RequestID == bill.requestID {
+		// Persist the same amount as the debit, avoiding a second rounding
+		// through the usage log's higher precision numeric column.
+		if usageLog != nil && (cmd.BalanceCost > 0 || cmd.SubscriptionCost > 0) {
+			usageLog.ActualCost = cmd.BalanceCost + cmd.SubscriptionCost
+		}
+		bill.record(billingCtx, *cmd, repo, deps.billingCacheService, p.APIKeyService, p.APIKey)
+	}
 	return true, nil
 }
 
@@ -411,16 +420,20 @@ func finalizePostUsageBilling(ctx context.Context, p *postUsageBillingParams, de
 		return
 	}
 
-	if p.IsSubscriptionBill {
-		if p.Cost.ActualCost > 0 && p.User != nil && p.APIKey != nil && p.APIKey.GroupID != nil {
-			deps.billingCacheService.QueueUpdateSubscriptionUsage(p.User.ID, *p.APIKey.GroupID, p.Cost.ActualCost)
+	// Async image debits invalidate synchronously in imageBilling.record so a
+	// delayed cache write cannot overtake the matching refund.
+	if imageBillingFrom(ctx) == nil {
+		if p.IsSubscriptionBill {
+			if p.Cost.ActualCost > 0 && p.User != nil && p.APIKey != nil && p.APIKey.GroupID != nil {
+				deps.billingCacheService.QueueUpdateSubscriptionUsage(p.User.ID, *p.APIKey.GroupID, p.Cost.ActualCost)
+			}
+		} else if p.Cost.ActualCost > 0 && p.User != nil {
+			syncBalanceCacheAfterDeduction(ctx, p, deps, result)
 		}
-	} else if p.Cost.ActualCost > 0 && p.User != nil {
-		syncBalanceCacheAfterDeduction(ctx, p, deps, result)
-	}
 
-	if p.Cost.ActualCost > 0 && p.APIKey != nil && p.APIKey.HasRateLimits() && deps.billingCacheService != nil {
-		deps.billingCacheService.QueueUpdateAPIKeyRateLimitUsage(p.APIKey.ID, p.Cost.ActualCost)
+		if p.Cost.ActualCost > 0 && p.APIKey != nil && p.APIKey.HasRateLimits() && deps.billingCacheService != nil {
+			deps.billingCacheService.QueueUpdateAPIKeyRateLimitUsage(p.APIKey.ID, p.Cost.ActualCost)
+		}
 	}
 
 	deps.deferredService.ScheduleLastUsedUpdate(p.Account.ID)

@@ -142,3 +142,13 @@ it('follows the local ID through uncertain submission without a second create', 
   expect(await checkVideo('test-only', { ...turn, task }, signal)).toMatchObject({ status: 'pending', task: 'cgt-123' })
   expect(fetch.mock.calls.map(([, options]) => options.method)).toEqual(['POST', 'GET', 'GET'])
 })
+
+it.each([true, false, undefined, 'true'])('requires explicit refund confirmation: %s', async refunded => {
+  const reply = Response.json({ status: 'failed', refunded, error: { type: 'image_save_failed', message: 'save failed' } })
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply))
+  try {
+    expect(await checkImage('test-only', 'task', new AbortController().signal)).toEqual({
+      status: 'failed', error: 'save failed', imageSaveFailed: true, refunded: refunded === true
+    })
+  } finally { vi.unstubAllGlobals() }
+})

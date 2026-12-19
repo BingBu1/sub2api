@@ -215,7 +215,13 @@ export async function checkImage(key: string, task: string, signal: AbortSignal)
   const response = await gateway(`/v1/images/tasks/${encodeURIComponent(task)}`, key, signal)
   const result = await response.json()
   if (result.status === 'completed') return { status: 'ready' as const, images: readImageResults(result.result) }
-  if (result.status === 'failed') return { status: 'failed' as const, error: String(result.error?.message || 'Image generation failed').slice(0, 350) }
+  if (result.status === 'failed') {
+    const error = String(result.error?.message || 'Image generation failed').slice(0, 350)
+    if (result.error?.type === 'image_save_failed') {
+      return { status: 'failed' as const, error, imageSaveFailed: true, refunded: result.refunded === true }
+    }
+    return { status: 'failed' as const, error }
+  }
   return { status: 'pending' as const }
 }
 

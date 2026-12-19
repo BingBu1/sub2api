@@ -21,7 +21,10 @@
         </div>
         <div v-else class="batch-placeholder" aria-hidden="true">{{ row.status === 'failed' ? '!' : '◇' }}</div>
         <p class="line-clamp-2 break-words" :title="row.prompt">{{ row.prompt }}</p>
-        <p v-if="row.error" class="break-words text-red-600 dark:text-red-400">{{ row.error }}</p>
+        <p v-if="row.error" class="break-words text-red-600 dark:text-red-400">
+          {{ row.imageSaveFailed ? t(row.refunded ? 'studio.imageRefundSuccess' : 'studio.imageRefundPending') : row.error }}
+          <span v-if="row.refunded" class="ml-1 rounded bg-emerald-100 px-1.5 py-0.5 text-xs text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200">{{ t('studio.refunded') }}</span>
+        </p>
       </article>
     </div>
     <BaseDialog :show="!!preview" :title="t('studio.imageResult')" width="extra-wide" @close="preview = ''">

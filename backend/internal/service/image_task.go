@@ -10,9 +10,7 @@ import (
 	"time"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/google/uuid"
-	"go.uber.org/zap"
 )
 
 const (
@@ -33,6 +31,7 @@ var (
 // ImageTaskRecord is the private Redis representation of an asynchronous image
 // request. Ownership fields are intentionally omitted from the public view.
 type ImageTaskRecord struct {
+	Refunded    bool            `json:"refunded"`
 	ID          string          `json:"id"`
 	UserID      int64           `json:"user_id"`
 	APIKeyID    int64           `json:"api_key_id"`
@@ -47,6 +46,7 @@ type ImageTaskRecord struct {
 
 // ImageTask is the API-safe task representation returned to callers.
 type ImageTask struct {
+	Refunded    bool            `json:"refunded"`
 	ID          string          `json:"id"`
 	TaskID      string          `json:"task_id"`
 	Object      string          `json:"object"`
@@ -83,6 +83,7 @@ type ImageTaskService struct {
 	resolve          ImageStorageResolver
 	ttl              time.Duration
 	executionTimeout time.Duration
+	offloadBackoff   []time.Duration
 }
 
 func NewImageTaskService(store ImageTaskStore) *ImageTaskService {
@@ -193,11 +194,9 @@ func (s *ImageTaskService) Complete(ctx context.Context, id string, statusCode i
 		return s.Fail(ctx, id, http.StatusBadGateway, imageTaskErrorJSON("api_error", "upstream returned a non-JSON image response"))
 	}
 	if uploader, _ := s.current(); uploader != nil {
-		rewritten, err := uploader.Rewrite(ctx, id, result)
+		rewritten, err := s.rewriteWithRetry(ctx, uploader, id, result)
 		if err != nil {
-			// 转存失败不回退存 base64，避免大 blob 撑爆 Redis：直接把任务标记为失败。
-			logger.L().Error("image_task.offload_failed", zap.String("task_id", id), zap.Error(err))
-			return s.Fail(ctx, id, http.StatusBadGateway, imageTaskErrorJSON("api_error", "failed to store generated image to object storage"))
+			return s.offloadFailed(ctx, id, err)
 		}
 		result = rewritten
 	}
@@ -245,6 +244,10 @@ func (s *ImageTaskService) Fail(ctx context.Context, id string, statusCode int, 
 }
 
 func (s *ImageTaskService) finish(ctx context.Context, id, status string, statusCode int, result, taskErr json.RawMessage) error {
+	return s.finishWithRefund(ctx, id, status, statusCode, result, taskErr, false)
+}
+
+func (s *ImageTaskService) finishWithRefund(ctx context.Context, id, status string, statusCode int, result, taskErr json.RawMessage, refunded bool) error {
 	if s == nil || s.store == nil {
 		return ErrImageTaskUnavailable
 	}
@@ -257,6 +260,7 @@ func (s *ImageTaskService) finish(ctx context.Context, id, status string, status
 	}
 	now := time.Now().UTC()
 	completedAt := now.Unix()
+	task.Refunded = refunded
 	task.Status = status
 	task.HTTPStatus = statusCode
 	task.Result = result
@@ -276,6 +280,7 @@ func imageTaskToPublic(task *ImageTaskRecord) *ImageTask {
 	return &ImageTask{
 		ID:          task.ID,
 		TaskID:      task.ID,
+		Refunded:    task.Refunded,
 		Object:      "image.generation.task",
 		Status:      task.Status,
 		HTTPStatus:  task.HTTPStatus,
