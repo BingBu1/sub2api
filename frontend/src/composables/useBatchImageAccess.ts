@@ -9,11 +9,14 @@ const hasAllowedBatchImageKey = ref(false)
 let pendingLoad: Promise<boolean> | null = null
 const pageSize = 100
 
-function keyAllowsBatchImage(key: ApiKey): boolean {
+// A key is usable for batch images only while both the key and its group are active.
+// Keys bound to a disabled group are rejected by the gateway with GROUP_DISABLED (403).
+export function keyAllowsBatchImage(key: ApiKey): boolean {
   return (
     key.status === 'active' &&
     key.group?.platform === 'gemini' &&
-    key.group?.allow_batch_image_generation === true
+    key.group?.allow_batch_image_generation === true &&
+    key.group?.status !== 'inactive'
   )
 }
 

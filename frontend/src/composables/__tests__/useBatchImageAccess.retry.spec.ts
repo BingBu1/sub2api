@@ -20,6 +20,16 @@ describe('batch image access lookup', () => {
     expect(access.canUseBatchImage.value).toBe(true)
   })
 
+  it('ignores keys whose group has been disabled', async () => {
+    list.mockResolvedValue({
+      items: [{ status: 'active', group: { platform: 'gemini', allow_batch_image_generation: true, status: 'inactive' } }], pages: 1,
+    })
+    const { useBatchImageAccess, keyAllowsBatchImage } = await import('../useBatchImageAccess')
+    expect(await useBatchImageAccess().refreshBatchImageAccess()).toBe(false)
+    expect(keyAllowsBatchImage({ status: 'active', group: { platform: 'gemini', allow_batch_image_generation: true, status: 'active' } } as never)).toBe(true)
+    expect(keyAllowsBatchImage({ status: 'active', group: { platform: 'gemini', allow_batch_image_generation: true, status: 'inactive' } } as never)).toBe(false)
+  })
+
   it('continues caching a successful lookup with no eligible keys', async () => {
     list.mockResolvedValue({ items: [], pages: 1 })
     const { useBatchImageAccess } = await import('../useBatchImageAccess')
