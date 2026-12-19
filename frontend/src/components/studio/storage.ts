@@ -66,7 +66,7 @@ function openStore() {
     })
   return database
 }
-export async function readItems<T>(owner: number, collection: string): Promise<T[]> {
+export async function readItems<T>(owner: number, collection: string, created?: Map<string, number>): Promise<T[]> {
   const db = await openStore()
   return new Promise((resolve, reject) => {
     const request = db
@@ -76,6 +76,7 @@ export async function readItems<T>(owner: number, collection: string): Promise<T
       .getAll([owner, collection])
     request.onsuccess = () => {
       const records: StoredItem<T>[] = request.result
+      if (created) for (const record of records) created.set(record.id, record.created)
       resolve(records.sort((a, b) => a.created - b.created).map((record) => record.value))
     }
     request.onerror = () => reject(request.error)

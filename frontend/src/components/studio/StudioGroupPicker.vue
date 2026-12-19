@@ -1,13 +1,15 @@
 <template>
   <div class="grid min-w-0 gap-1 text-xs text-gray-500 dark:text-gray-400">
-    <div class="flex items-center justify-between gap-2">
-      <label :for="id">{{ t(mode === 'image' ? 'studio.imageGroupLabel' : 'studio.modelGroupLabel') }}</label>
-      <RouterLink v-if="mode === 'image'" class="text-primary-600 underline dark:text-primary-400" to="/keys">{{ t('studio.manageKeys') }}</RouterLink>
-    </div>
-    <select :id="id" v-model="groupId" class="input w-full" :disabled="disabled || loading || !groups.length" :aria-busy="resolving">
-      <option disabled :value="undefined">{{ placeholder }}</option>
-      <option v-for="group in groups" :key="group.id" :value="group.id">{{ group.name }}</option>
-    </select>
+    <slot :groups="groups" :selected="groupId" :choose="choose" :placeholder="placeholder" :resolving="resolving" :failure="failure" :retry="retrySelection">
+      <div class="flex items-center justify-between gap-2">
+        <label :for="id">{{ t(mode === 'image' ? 'studio.imageGroupLabel' : 'studio.modelGroupLabel') }}</label>
+        <RouterLink v-if="mode === 'image'" class="text-primary-600 underline dark:text-primary-400" to="/keys">{{ t('studio.manageKeys') }}</RouterLink>
+      </div>
+      <select :id="id" v-model="groupId" class="input w-full" :disabled="disabled || loading || !groups.length" :aria-busy="resolving">
+        <option disabled :value="undefined">{{ placeholder }}</option>
+        <option v-for="group in groups" :key="group.id" :value="group.id">{{ group.name }}</option>
+      </select>
+    </slot>
     <span v-if="resolving" role="status">{{ t('studio.preparingKey') }}</span>
     <div v-if="failure" role="alert" class="break-words text-red-600 dark:text-red-400">
       {{ failure }}
@@ -55,6 +57,10 @@ const failure = ref('')
 const loading = ref(true)
 const resolving = ref(false)
 const retry = ref(0)
+function choose(value: number) {
+  if (!props.disabled && !loading.value && !resolving.value) groupId.value = value
+}
+function retrySelection() { retry.value++ }
 const placeholder = computed(() => {
   if (loading.value) return t('studio.loading')
   if (!groups.value.length) return t('studio.noGroup')
