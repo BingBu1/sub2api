@@ -54,14 +54,16 @@
 
     <section class="flex min-h-0 min-w-0 flex-col gap-3" @dragover.prevent @drop.prevent="attach($event.dataTransfer?.files)" @paste="paste">
       <header v-if="mobile" class="mobile-bar">
-        <button type="button" :aria-label="t('studio.history')" @click="panel = 'drawer'"><Icon name="menu" size="lg" /></button>
+        <button type="button" :aria-label="t('studio.history')" @click="panel = 'drawer'"><Icon name="chatHistory" size="lg" /></button>
         <button type="button" class="mobile-model" :aria-label="t('studio.chatSettings')" @click="panel = 'sheet'">
-          <span class="min-w-0"><span class="block truncate">{{ model || t('studio.chooseChatModel') }}</span>
-            <small class="block truncate text-[11px] font-normal text-gray-500 dark:text-gray-400">{{ group?.name || t('studio.selectModelGroup') }}</small>
+          <span class="flex min-w-0 items-center justify-center gap-1">
+            <span class="truncate">{{ model || t('studio.chooseChatModel') }}</span>
+            <Icon name="chevronDown" size="xs" class="shrink-0 text-gray-400" />
           </span>
-          <Icon name="chevronDown" size="xs" class="shrink-0 text-gray-400" />
+          <small class="truncate text-[11px] font-normal text-gray-500 dark:text-gray-400">{{ group?.name || t('studio.selectModelGroup') }}</small>
         </button>
-        <button type="button" :disabled="busy" :aria-label="t('studio.newChat')" @click="startNew"><Icon name="edit" size="lg" /></button>
+        <button type="button" class="mobile-new" :disabled="newDisabled" :aria-disabled="newDisabled"
+          :aria-label="t('studio.newChat')" @click="startMobileChat"><Icon name="edit" size="lg" /></button>
       </header>
       <header v-else class="chat-card flex flex-wrap items-center justify-between gap-3 px-5 py-3">
         <div class="min-w-0">
@@ -157,7 +159,7 @@
             <template v-if="mobile" #default="picker">
               <ChatMobilePanel :open="panel === 'sheet'" kind="sheet" :label="t('studio.chatSettings')" @close="panel = null">
                 <h3 class="sheet-title">{{ t('studio.modelGroupLabel') }}</h3>
-                <div class="sheet-options">
+                <div class="sheet-options" data-chat-groups>
                   <p v-if="!picker.groups.length">{{ picker.placeholder }}</p>
                   <button v-for="option in picker.groups" :key="option.id" type="button" :aria-pressed="picker.selected === option.id"
                     :disabled="busy || attaching || picker.resolving" @click="picker.choose(option.id)">
@@ -238,7 +240,7 @@
             </template>
           </div>
         </div>
-        <p v-if="group && (!mobile || !supported || attaching || attachments.length || visible.some(row => row.imageCount))" class="text-xs text-gray-500 dark:text-gray-400" role="status">
+        <p v-if="group && (!mobile || !supported || attaching || hasOlderImages)" class="text-xs text-gray-500 dark:text-gray-400" role="status">
           {{ t(!supported ? 'studio.unsupportedImages' : attaching ? 'studio.processingImages' : 'studio.chatImageHint') }}
         </p>
         <p v-if="storageWarning" class="text-xs text-amber-600 dark:text-amber-400">{{ t('studio.chatLocalWarning') }}</p>
@@ -256,8 +258,8 @@
     </section>
     <template v-if="mobile">
       <ChatMobilePanel :open="panel === 'drawer'" kind="drawer" :label="t('studio.history')" @close="panel = null">
-        <ChatMobileHistory :items="history" :active="active" :busy="busy" @select="id => { selectThread(id); panel = null }"
-          @new="startNew(); panel = null" @remove="id => { panel = null; deleting = id }" />
+        <ChatMobileHistory :new-disabled="newDisabled" :items="history" :active="active" :busy="busy" @select="id => { selectThread(id); panel = null }"
+          @new="startMobileChat" @remove="id => { panel = null; deleting = id }" />
       </ChatMobilePanel>
       <ChatMobilePanel :open="panel === 'photo'" kind="photo" :label="t('studio.batchPreview')" @close="panel = null">
         <ChatPhoto v-if="preview" :blob="preview" :alt="t('studio.batchPreview')" class="!h-full !w-full !rounded-none !border-0 !object-contain" />
@@ -291,7 +293,7 @@ import { initialModel, studioModelMatches, type StudioGroup } from './studioGrou
 import type { ApiKey } from '@/types'
 import { listModels } from './gateway'
 import { readItems, removeItems, saveChatPhotos, saveItem } from './storage'
-import { chatMessages, textReply, type Exchange } from './textReply'
+import { chatImageHistory, chatMessages, textReply, type Exchange } from './textReply'
 const { owner } = defineProps<{ owner: number }>(),
   { t } = useI18n()
 const records = ref<Exchange[]>([])
@@ -355,6 +357,7 @@ async function attach(files?: FileList) {
   }
 }
 const visible = computed(() => records.value.filter((r) => r.thread === active.value))
+const hasOlderImages = computed(() => chatImageHistory(visible.value).hasOlder)
 const history = computed(() => {
   const threads = new Map<string, { id: string; title: string; at: number }>()
   for (const row of records.value) {
@@ -377,7 +380,7 @@ function trackScroll() {
 function scrollEnd() {
   void nextTick(() => {
     const el = transcript.value
-    if (el && follow) el.scrollTop = el.scrollHeight
+    if (el && follow) el.scrollTop = mobile.value && !visible.value.length ? 0 : el.scrollHeight
   })
 }
 const desktop = useMediaQuery('(min-width: 1024px)')
@@ -435,6 +438,13 @@ function selectThread(id: string) {
   error.value = ''
   follow = true
   scrollEnd()
+}
+const newDisabled = computed(() => busy.value || !visible.value.length)
+function startMobileChat() {
+  if (newDisabled.value) return
+  panel.value = null
+  startNew()
+  input.value?.focus({ preventScroll: true })
 }
 function startNew() {
   selectThread(crypto.randomUUID())
