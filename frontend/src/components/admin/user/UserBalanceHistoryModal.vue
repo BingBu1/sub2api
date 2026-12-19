@@ -1,5 +1,14 @@
 <template>
-  <BaseDialog :show="show" :title="t('admin.users.balanceHistoryTitle')" width="wide" :close-on-click-outside="true" :z-index="40" @close="$emit('close')">
+  <BaseDialog
+    :show="show"
+    :title="t('admin.users.balanceHistoryTitle')"
+    width="wide"
+    content-class="balance-history-panel"
+    body-class="min-h-0 overscroll-contain"
+    :close-on-click-outside="true"
+    :z-index="40"
+    @close="$emit('close')"
+  >
     <div v-if="user" class="space-y-4">
       <!-- User header: two-row layout with full user info -->
       <div class="rounded-xl bg-gray-50 p-4 dark:bg-dark-700">
@@ -333,3 +342,23 @@ const formatValue = (item: BalanceHistoryItem) => {
   return `${sign}${item.value}`
 }
 </script>
+
+<style>
+/* The mobile address bar can leave less room than 95vh. Keep the header
+   inside the overlay, including when an initially short history loads. */
+.modal-content.balance-history-panel {
+  max-height: min(100%, 90vh);
+  max-height: min(100%, 90dvh, calc(100dvh - 2 * max(env(safe-area-inset-top, 0px), env(safe-area-inset-bottom, 0px))));
+  overflow: hidden;
+}
+
+@media (max-width: 639px), (pointer: coarse) {
+  .balance-history-panel .modal-header button {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 44px;
+    height: 44px;
+  }
+}
+</style>

@@ -13,6 +13,11 @@
   background: var(--chip-bg);
   transition: background-color 0.15s ease, color 0.15s ease;
 }
+.sidebar-link .studio-nav-chip > svg {
+  width: 1.125rem;
+  height: 1.125rem;
+  stroke-width: 1.9;
+}
 .studio-nav-chip--chat { --chip-c: #315ed0; --chip-fg: #315ed0; --chip-bg: #eef2fc; }
 .studio-nav-chip--image { --chip-c: #0e8a86; --chip-fg: #0e8a86; --chip-bg: #e6f4f3; }
 .studio-nav-chip--video { --chip-c: #c25e1a; --chip-fg: #c25e1a; --chip-bg: #fbefe5; }
@@ -23,7 +28,7 @@
   --chip-bg: var(--chip-c);
 }
 .studio-nav-chip:is(.dark *) {
-  --chip-fg: color-mix(in srgb, var(--chip-c) 55%, #fff);
+  --chip-fg: color-mix(in srgb, var(--chip-c) 38%, #fff);
   --chip-bg: color-mix(in srgb, var(--chip-c) 22%, transparent);
 }
 .sidebar-link-active .studio-nav-chip:is(.dark *) {
