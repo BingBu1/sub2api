@@ -19,7 +19,7 @@
           }}</span>
         </header>
 
-        <StudioGroupPicker v-if="mode === 'image'" :owner="owner" mode="image" :disabled="busy || loading" @select="selectImageKey" />
+        <StudioGroupPicker v-if="mode === 'image'" ref="groupPicker" @catalog="imageCatalog = $event" :owner="owner" mode="image" :disabled="busy || loading" @select="selectImageKey" />
         <label v-else class="studio-field">
           <span class="studio-label">{{ t('studio.videoKey') }}</span>
           <select v-model="keyId" class="input" :disabled="busy || loading">
@@ -439,11 +439,21 @@ import type { ApiKey } from '@/types'
 import { readItems, removeItems, saveItem, safeRemote, type Mode, type Turn } from './storage'
 import BatchGrid from './BatchGrid.vue'
 import StudioGroupPicker from './StudioGroupPicker.vue'
-import { studioModelMatches } from './studioGroup'
+import { initialModel, studioModelMatches, type StudioGroup } from './studioGroup'
 import { checkImage, checkVideo, generateImage, isGeminiRequest, runBatchImage, isGrokVideo, isSeedance, isSeedreamImage, isSeedreamReference, listModels, loadVideo, submitSeedreamImage, submitVideo, uploadedImage, videoReference } from './gateway'
 const props = defineProps<{ owner: number; mode: Mode; batch?: boolean }>()
 const route = useRoute(),
   { t } = useI18n()
+const groupPicker = ref<InstanceType<typeof StudioGroupPicker>>()
+const imageCatalog = ref<StudioGroup>()
+async function generationKey() {
+  if (key.value) return key.value
+  const resolved = await groupPicker.value?.acquire()
+  if (resolved && !lifetime.signal.aborted) {
+    keys.value = [...keys.value.filter(k => k.id !== resolved.id), resolved]
+    return resolved
+  }
+}
 const keys = ref<ApiKey[]>([]),
   keyId = ref<number>(),
   key = computed(() => keys.value.find((k) => k.id === keyId.value))
@@ -543,7 +553,7 @@ const invalidSeedreamReference = computed(() => seedreamImage.value && !referenc
 const reusableImage = computed(() => seedreamImage.value && !isSeedreamReference(lastImage.value) ? undefined : lastImage.value)
 const referenceLimit = computed(() => props.mode === 'image' ? 3 : 1)
 const canSend = computed(() => {
-  if (!loaded.value || loading.value || fetchingModels.value || busy.value || removingFailed.value || attaching.value || !key.value || !prompt.value.trim() || !model.value.trim()) return false
+  if (!loaded.value || loading.value || fetchingModels.value || busy.value || removingFailed.value || attaching.value || (!key.value && !imageCatalog.value) || !prompt.value.trim() || !model.value.trim()) return false
   if (invalidSeedreamReference.value) return false
   if (props.mode !== 'video' || !videoControls.value) return true
   if (videoMode.value === 'firstFrame') return references.value.length === 1
@@ -610,7 +620,7 @@ watch(thread, () => {
   withContext.value = true
   following = true
 })
-watch([key, modelRefresh], async ([selected], [previous], cleanup) => {
+watch([key, modelRefresh, imageCatalog], async ([selected, , catalog], [previous], cleanup) => {
   const request = new AbortController()
   cleanup(() => request.abort())
   const current = previous?.id === selected?.id ? model.value : ''
@@ -619,6 +629,11 @@ watch([key, modelRefresh], async ([selected], [previous], cleanup) => {
   modelWarning.value = false
   fetchingModels.value = !!selected
   manualModel.value = false
+  if (catalog) {
+    models.value = catalog.catalogModels
+    model.value = initialModel(catalog, 'image')
+    return
+  }
   if (!selected) return
   try {
     const ids = await listModels(selected.key, request.signal, selected.group?.platform)
@@ -823,9 +838,11 @@ function updateRetryLines(batch: string) {
 async function sendBatch() {
   if (!confirmBatch.value) return
   confirmBatch.value = false
-  const selected = key.value, modelId = model.value.trim(), lines = [...batchLines.value]
-  if (!selected || !canSendBatch.value) return
+  if (!canSendBatch.value) return
+  const modelId = model.value.trim(), lines = [...batchLines.value]
   busy.value = true
+  const selected = await generationKey()
+  if (!selected || lifetime.signal.aborted) { busy.value = false; return }
   following = true
   error.value = ''
   const previous = references.value.length ? [...references.value] : undefined
@@ -860,8 +877,8 @@ async function sendBatch() {
   }
 }
 async function send() {
-  const selected = key.value, text = prompt.value.trim(), modelId = model.value.trim()
-  if (!selected || !canSend.value) return
+  const text = prompt.value.trim(), modelId = model.value.trim()
+  if (!canSend.value) return
   busy.value = true
   following = true
   error.value = ''
@@ -877,6 +894,8 @@ async function send() {
     }
     requestPrompt = text.replace(mentions, (_, number) => number ? `图${number}` : (inputs.length === 1 ? '图1' : '参考图片'))
   }
+  const selected = await generationKey()
+  if (!selected || lifetime.signal.aborted) { busy.value = false; return }
   const videoOptions = {
     duration: duration.value, resolution: resolution.value, ratio: ratio.value,
     firstFrame: videoMode.value === 'firstFrame' ? references.value[0] : undefined,

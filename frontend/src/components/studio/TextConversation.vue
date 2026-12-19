@@ -51,7 +51,7 @@
       </div>
     </aside>
 
-    <section class="flex min-h-0 min-w-0 flex-col gap-3">
+    <section class="flex min-h-0 min-w-0 flex-col gap-3" @dragover.prevent @drop.prevent="attach($event.dataTransfer?.files)" @paste="paste">
       <header class="chat-card flex flex-wrap items-center justify-between gap-3 px-5 py-3">
         <div class="min-w-0">
           <p class="chat-eyebrow">{{ t('studio.currentChat') }}</p>
@@ -60,7 +60,7 @@
           </h1>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <span v-if="selected" class="chat-pill" :title="t('studio.modelGroupLabel')">{{ selected.group?.name }}</span>
+          <span v-if="group" class="chat-pill" :title="t('studio.modelGroupLabel')">{{ group.name }}</span>
           <span v-if="model.trim()" class="chat-pill" :title="t('studio.model')">{{ model }}</span>
         </div>
       </header>
@@ -88,7 +88,11 @@
                 class="max-w-[85%] rounded-2xl rounded-br-md bg-gray-900 px-4 py-2.5 text-white dark:bg-primary-700"
                 :aria-label="t('studio.me')"
               >
-                <p class="whitespace-pre-wrap break-words">{{ item.prompt }}</p>
+                <div v-if="item.imageCount" class="flex flex-wrap justify-end gap-2">
+                  <span v-if="item.imageCount > (photos.get(item.id)?.length || 0)" class="text-xs">{{ t('studio.imageCleared') }}</span>
+                  <ChatPhoto v-for="(blob, i) in photos.get(item.id)" :key="i" :blob="blob" :alt="t('studio.attachedImage', { n: i + 1 })" />
+                </div>
+                <p v-if="item.prompt" class="whitespace-pre-wrap break-words">{{ item.prompt }}</p>
               </div>
             </div>
             <div class="flex gap-3">
@@ -117,7 +121,7 @@
 
       <form class="chat-card space-y-3 p-4" @submit.prevent="send">
         <div class="flex flex-wrap items-end gap-3">
-          <StudioGroupPicker class="chat-field" :owner="owner" mode="chat" :disabled="busy" @select="selected = $event" />
+          <StudioGroupPicker ref="groupPicker" class="chat-field" @catalog="catalog = $event" :owner="owner" mode="chat" :disabled="busy || attaching" @select="selected = $event" />
           <label class="chat-field chat-field-wide">
             <span>{{ t('studio.model') }}</span>
             <select
@@ -126,7 +130,7 @@
               :disabled="busy || fetchingModels || !models.length"
             >
               <option v-if="!models.length" value="">
-                {{ t(fetchingModels ? 'studio.loading' : selected ? 'studio.noChatModel' : 'studio.chooseChatModel') }}
+                {{ t(fetchingModels ? 'studio.loading' : group ? 'studio.noChatModel' : 'studio.chooseChatModel') }}
               </option>
               <option v-for="id in models" :key="id" :value="id">{{ id }}</option>
             </select>
@@ -136,25 +140,47 @@
           {{ t('studio.chatModelError') }}
           <button type="button" class="underline" @click="modelRefresh++">{{ t('studio.tryAgain') }}</button>
         </p>
-        <textarea
-          v-model="draft"
-          required
-          maxlength="32000"
-          rows="3"
-          class="chat-input"
-          :aria-label="t('studio.ask')"
-          :placeholder="t('studio.ask')"
-          @keydown.enter.exact="!$event.isComposing && ($event.preventDefault(), send())"
-          @keydown.ctrl.enter.prevent="send"
-          @keydown.meta.enter.prevent="send"
-        />
+        <div v-if="attachments.length" class="flex flex-wrap gap-2">
+          <div v-for="(blob, i) in attachments" :key="i" class="relative">
+            <ChatPhoto :blob="blob" :alt="t('studio.attachedImage', { n: i + 1 })" />
+            <button type="button" class="absolute -right-1 -top-1 grid h-6 w-6 place-items-center rounded-full bg-gray-900 text-white"
+              :aria-label="t('studio.removeImage', { n: i + 1 })" :disabled="busy || attaching" @click="removeImage(i)">
+              <Icon name="x" size="sm" />
+            </button>
+          </div>
+        </div>
+        <div class="flex items-start gap-2">
+          <button type="button" class="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-gray-200 text-primary-600 hover:bg-primary-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-dark-600 dark:text-primary-300 dark:hover:bg-dark-700"
+            :disabled="busy || attaching || !supported || attachments.length >= chatImageLimit"
+            :aria-label="t('studio.attachImages')" :title="t('studio.attachImages')" @click="fileInput?.click()">
+            <Icon name="plus" size="md" />
+          </button>
+          <input ref="fileInput" type="file" accept="image/*" multiple hidden @change="pickImages" />
+          <textarea
+            v-model="draft"
+            :required="!attachments.length"
+            :disabled="preparing"
+            maxlength="32000"
+            rows="3"
+            class="chat-input"
+            :aria-label="t('studio.ask')"
+            :placeholder="t('studio.ask')"
+            @keydown.enter.exact="!$event.isComposing && ($event.preventDefault(), send())"
+            @keydown.ctrl.enter.prevent="send"
+            @keydown.meta.enter.prevent="send"
+          />
+        </div>
+        <p v-if="group" class="text-xs text-gray-500 dark:text-gray-400" role="status">
+          {{ t(!supported ? 'studio.unsupportedImages' : attaching ? 'studio.processingImages' : 'studio.chatImageHint') }}
+        </p>
+        <p v-if="storageWarning" class="text-xs text-amber-600 dark:text-amber-400">{{ t('studio.chatLocalWarning') }}</p>
         <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
         <div class="flex items-center justify-between gap-3">
           <span class="min-w-0 text-xs text-gray-500">{{ t('studio.enterHint') }} · {{ t('studio.groupBilling') }}</span>
           <button v-if="busy" type="button" class="chat-send is-stop" @click="controller?.abort()">
             {{ t('studio.stopText') }}
           </button>
-          <button v-else class="chat-send" :disabled="!ready || !selected || !model.trim() || !draft.trim()">
+          <button v-else class="chat-send" :disabled="!canSend">
             {{ t('studio.sendText') }}
           </button>
         </div>
@@ -179,10 +205,12 @@ import Icon from '@/components/icons/Icon.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import ChatAnswer from './ChatAnswer.vue'
 import StudioGroupPicker from './StudioGroupPicker.vue'
-import { studioModelMatches } from './studioGroup'
+import ChatPhoto from './ChatPhoto.vue'
+import { acceptsImages, chatImageLimit, compressChatImage, imageSlots, type ChatPhotos } from './chatImages'
+import { initialModel, studioModelMatches, type StudioGroup } from './studioGroup'
 import type { ApiKey } from '@/types'
 import { listModels } from './gateway'
-import { readItems, removeItems, saveItem } from './storage'
+import { readItems, removeItems, saveChatPhotos, saveItem } from './storage'
 import { chatMessages, textReply, type Exchange } from './textReply'
 const { owner } = defineProps<{ owner: number }>(),
   { t } = useI18n()
@@ -198,10 +226,57 @@ const selected = ref<ApiKey>(),
   modelWarning = ref(false),
   modelRefresh = ref(0),
   fetchingModels = ref(false)
+const groupPicker = ref<InstanceType<typeof StudioGroupPicker>>()
+const catalog = ref<StudioGroup>()
+const group = computed(() => selected.value?.group || catalog.value)
+const supported = computed(() => acceptsImages(group.value?.platform))
+const fileInput = ref<HTMLInputElement>()
+const attachments = ref<Blob[]>([])
+const photos = ref(new Map<string, Blob[]>())
+const attaching = ref(false)
+const preparing = ref(false)
+const storageWarning = ref(false)
+const canSend = computed(() => ready.value && !busy.value && !attaching.value && !!group.value && !!model.value.trim()
+  && (attachments.value.length ? supported.value : !!draft.value.trim()))
+function removeImage(index: number) {
+  attachments.value.splice(index, 1)
+  if (error.value === t('studio.imageLimit')) error.value = ''
+}
+function pickImages(event: Event) {
+  const input = event.target as HTMLInputElement
+  if (input.files) void attach(input.files)
+  input.value = ''
+}
+function paste(event: ClipboardEvent) {
+  if (!event.clipboardData?.files.length) return
+  event.preventDefault()
+  void attach(event.clipboardData.files)
+}
+async function attach(files?: FileList) {
+  if (!files?.length || busy.value || attaching.value) return
+  if (!supported.value) { error.value = t('studio.unsupportedImages'); return }
+  const count = imageSlots(attachments.value.length, files.length)
+  error.value = count < files.length ? t('studio.imageLimit') : ''
+  const target = attachments.value
+  attaching.value = true
+  try {
+    for (const file of Array.from(files).slice(0, count)) {
+      try {
+        const jpeg = await compressChatImage(file)
+        if (lifetime.signal.aborted || target !== attachments.value) break
+        target.push(jpeg)
+      } catch {
+        if (target === attachments.value) error.value = t('studio.invalidChatImage')
+      }
+    }
+  } finally {
+    attaching.value = false
+  }
+}
 const visible = computed(() => records.value.filter((r) => r.thread === active.value))
 const history = computed(() => {
   const titles = new Map<string, string>()
-  for (const row of records.value) if (!titles.has(row.thread)) titles.set(row.thread, row.prompt)
+  for (const row of records.value) if (!titles.has(row.thread)) titles.set(row.thread, row.prompt || t('studio.imageMessage'))
   return [...titles].reverse().map(([id, title]) => ({ id, title }))
 })
 const inFlight = ref(''),
@@ -223,6 +298,7 @@ function scrollEnd() {
 }
 function selectThread(id: string) {
   active.value = id
+  attachments.value = []
   draft.value = ''
   error.value = ''
   follow = true
@@ -240,6 +316,7 @@ async function deleteThread() {
       collection,
       records.value.filter((r) => r.thread === id).map((r) => r.id)
     )
+    for (const row of records.value) if (row.thread === id) photos.value.delete(row.id)
     records.value = records.value.filter((r) => r.thread !== id)
     if (active.value === id) startNew()
   } catch {
@@ -248,13 +325,19 @@ async function deleteThread() {
     deleting.value = ''
   }
 }
-watch([selected, modelRefresh], async ([k], _, cleanup) => {
+watch([selected, modelRefresh, catalog], async ([k, , preview], _, cleanup) => {
+  if (error.value === t('studio.unsupportedImages')) error.value = ''
   const req = new AbortController()
   cleanup(() => req.abort())
   model.value = ''
   models.value = []
   modelWarning.value = false
   fetchingModels.value = !!k
+  if (preview) {
+    models.value = preview.catalogModels
+    model.value = initialModel(preview, 'chat')
+    return
+  }
   if (!k) return
   try {
     const ids = await listModels(k.key, req.signal)
@@ -270,9 +353,12 @@ watch([selected, modelRefresh], async ([k], _, cleanup) => {
 onMounted(async () => {
   try {
     records.value = await readItems<Exchange>(owner, collection)
-    ready.value = true
+    const images = await readItems<ChatPhotos>(owner, 'chat-images')
+    photos.value = new Map(images.map(item => [item.id, item.photos]))
   } catch {
-    error.value = t('studio.storageFail')
+    storageWarning.value = true
+  } finally {
+    ready.value = true
   }
 })
 onBeforeUnmount(() => {
@@ -280,53 +366,65 @@ onBeforeUnmount(() => {
   controller?.abort()
 })
 async function send() {
-  const key = selected.value,
-    prompt = draft.value.trim(),
-    name = model.value.trim()
-  if (!ready.value || busy.value || !key || !prompt || !name) return
+  if (!canSend.value) return
+  const prompt = draft.value.trim()
+  const name = model.value.trim()
+  const images = [...attachments.value]
   const request = new AbortController()
   controller = request
-  const messages = chatMessages(visible.value, prompt)
   const row: Exchange = {
-    id: crypto.randomUUID(),
-    thread: active.value,
-    prompt,
-    answer: '',
-    model: name,
-    complete: false
+    id: crypto.randomUUID(), thread: active.value, prompt, answer: '', model: name,
+    complete: false, imageCount: images.length
   }
+  preparing.value = true
   inFlight.value = row.id
   error.value = ''
   try {
-    await saveItem(owner, collection, row)
-  } catch {
-    inFlight.value = ''
-    error.value = t('studio.storageFail')
-    return
-  }
-  records.value.push(row)
-  const stored = records.value[records.value.length - 1]
-  draft.value = ''
-  follow = true
-  scrollEnd()
-  let answer = '',
-    complete = false,
-    lastWrite = 0
-  async function persistReply() {
-    await saveItem(owner, collection, { ...row, answer, complete })
-    Object.assign(stored, { answer, complete })
+    const key = selected.value ?? await groupPicker.value?.acquire()
+    if (!key || request.signal.aborted) return
+    const messages = await chatMessages(visible.value, prompt, images, photos.value, supported.value)
+    if (request.signal.aborted) return
+    records.value.push(row)
+    const stored = records.value[records.value.length - 1]
+    if (images.length) photos.value.set(row.id, images)
+    draft.value = ''
+    attachments.value = []
+    preparing.value = false
+    follow = true
     scrollEnd()
-  }
-  try {
-    const ended = await textReply(key.key, name, messages, request.signal, async (text) => {
-      answer += text
-      if (Date.now() - lastWrite >= 200) {
-        await persistReply()
-        lastWrite = Date.now()
+    async function persist() {
+      try {
+        await saveItem(owner, collection, stored)
+        return true
+      } catch {
+        storageWarning.value = true
+        return false
       }
-    })
-    complete = ended && !!answer
-    if (!answer) error.value = t('studio.noAnswer')
+    }
+    const saved = await persist()
+    if (saved && images.length) {
+      try {
+        const changed = await saveChatPhotos(owner, { id: row.id, photos: images })
+        for (const item of changed) photos.value.set(item.id, item.photos)
+      } catch {
+        storageWarning.value = true
+      }
+    }
+    let lastWrite = 0
+    try {
+      const ended = await textReply(key.key, name, messages, request.signal, async text => {
+        stored.answer += text
+        if (Date.now() - lastWrite >= 200) {
+          await persist()
+          lastWrite = Date.now()
+          scrollEnd()
+        }
+      })
+      stored.complete = ended && !!stored.answer
+      if (!stored.answer) error.value = t('studio.noAnswer')
+    } finally {
+      await persist()
+    }
   } catch (e) {
     if (!request.signal.aborted) {
       error.value =
@@ -337,11 +435,7 @@ async function send() {
             : t('studio.error')
     }
   } finally {
-    try {
-      await persistReply()
-    } catch {
-      error.value = t('studio.storageFail')
-    }
+    preparing.value = false
     inFlight.value = ''
     controller = undefined
     scrollEnd()
