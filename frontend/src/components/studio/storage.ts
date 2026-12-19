@@ -1,3 +1,5 @@
+import { trimChatPhotos, type ChatPhotos } from './chatImages'
+
 export type Mode = 'image' | 'video'
 export interface Turn {
   id: string
@@ -122,6 +124,34 @@ export async function removeItems(owner: number, collection: string, ids: string
     const tx = db.transaction('items', 'readwrite')
     tx.oncomplete = () => resolve()
     tx.onabort = () => reject(tx.error)
-    for (const id of ids) tx.objectStore('items').delete([owner, collection, id])
+    for (const id of ids) {
+      tx.objectStore('items').delete([owner, collection, id])
+      if (collection === 'text-exchanges') tx.objectStore('items').delete([owner, 'chat-images', id])
+    }
+  })
+}
+
+// Store Blobs via structured clone, not the JSON serializer used for text turns.
+// Serialize pruning with insertion so simultaneous tabs share one per-account cap.
+export async function saveChatPhotos(owner: number, value: ChatPhotos) {
+  const db = await openStore()
+  const collection = 'chat-images'
+  return new Promise<ChatPhotos[]>((resolve, reject) => {
+    const tx = db.transaction('items', 'readwrite')
+    const store = tx.objectStore('items')
+    let changed: ChatPhotos[] = []
+    tx.oncomplete = () => resolve(changed)
+    tx.onabort = () => reject(tx.error)
+    const request = store.index('collection').getAll([owner, collection])
+    request.onsuccess = () => {
+      const rows: StoredItem<ChatPhotos>[] = request.result
+      rows.sort((a, b) => a.created - b.created)
+      changed = trimChatPhotos([...rows.map(row => row.value), value])
+      for (const [i, update] of changed.entries()) {
+        if (update.photos.length) store.put({ ...rows[i], value: update })
+        else store.delete([owner, collection, update.id])
+      }
+      store.put({ owner, collection, id: value.id, created: Date.now(), value })
+    }
   })
 }

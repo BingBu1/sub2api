@@ -13,7 +13,21 @@ export function studioModelMatches(name: string, mode: StudioMode) {
   return mode === 'image' ? image : !image
 }
 
-export async function studioGroups(mode: StudioMode): Promise<Group[]> {
+export type StudioGroup = Group & { catalogModels: string[] }
+const defaults = {
+  chat: { id: 12, model: 'gpt-6.3-astra' },
+  image: { id: 24, model: 'seedream-5-0-pro' }
+}
+export function initialGroup(groups: StudioGroup[], mode: StudioMode, selected?: number) {
+  return groups.find(g => g.id === (selected ?? defaults[mode].id))
+}
+export function initialModel(group: StudioGroup, mode: StudioMode) {
+  const preferred = defaults[mode]
+  return group.id === preferred.id && group.catalogModels.includes(preferred.model)
+    ? preferred.model : group.catalogModels[0] || ''
+}
+
+export async function studioGroups(mode: StudioMode): Promise<StudioGroup[]> {
   // The signed-in catalog includes authorized subscription groups. Binding
   // permission alone does not mean a group still serves models for this mode.
   const [available, plaza] = await Promise.all([getAvailable(), getModelPlaza()])
@@ -27,7 +41,10 @@ export async function studioGroups(mode: StudioMode): Promise<Group[]> {
     }
     const gateway = getPlatformSpec(group.platform)?.gateway
     return !!gateway && gateway !== 'antigravity'
-  })
+  }).map(group => ({
+    ...group,
+    catalogModels: (catalog.get(group.id) || []).map(m => m.name).filter(name => studioModelMatches(name, mode))
+  }))
 }
 
 // Keep only in-flight work, never a cached key. Re-check on each selection so

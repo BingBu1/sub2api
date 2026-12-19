@@ -1,3 +1,4 @@
+import { asDataURL } from './storage'
 import { gateway } from './gateway'
 export interface Exchange {
   id: string
@@ -6,20 +7,35 @@ export interface Exchange {
   answer: string
   model: string
   complete: boolean
+  imageCount?: number
 }
-export function chatMessages(history: Exchange[], prompt: string) {
-  const messages = history
-    .filter((item) => item.complete)
-    .flatMap((item) => [
-      { role: 'user', content: item.prompt },
-      { role: 'assistant', content: item.answer }
-    ])
-  return [...messages, { role: 'user', content: prompt }]
+export async function chatMessages(
+  history: Exchange[], prompt: string, attachments: Blob[] = [],
+  saved = new Map<string, Blob[]>(), allowImages = true
+) {
+  const turns = history.filter(item => item.complete)
+  const recent = allowImages ? [...turns].reverse().find(item => item.imageCount) : undefined
+  async function userMessage(text: string, photos: Blob[], count: number) {
+    const content = [text, ...Array(Math.max(0, count - photos.length)).fill('[图片]')].filter(Boolean).join('\n')
+    if (!photos.length) return { role: 'user', content }
+    const parts = await Promise.all(photos.map(async photo => ({
+      type: 'image_url', image_url: { url: await asDataURL(photo) }
+    })))
+    return { role: 'user', content: [...(content ? [{ type: 'text', text: content }] : []), ...parts] }
+  }
+  const messages = []
+  for (const item of turns) {
+    const photos = item === recent ? saved.get(item.id) || [] : []
+    messages.push(await userMessage(item.prompt, photos, item.imageCount || 0))
+    messages.push({ role: 'assistant', content: item.answer })
+  }
+  messages.push(await userMessage(prompt, attachments, attachments.length))
+  return messages
 }
 export async function textReply(
   key: string,
   model: string,
-  messages: ReturnType<typeof chatMessages>,
+  messages: Awaited<ReturnType<typeof chatMessages>>,
   signal: AbortSignal,
   append: (text: string) => Promise<void>
 ) {
