@@ -16,14 +16,14 @@
         </div>
         <div class="studio-hero-actions">
           <RouterLink
-            v-if="mode === 'image'"
+            v-if="batchAvailable"
             :to="batch ? '/studio/image' : { path: '/studio/image', query: { batch: '1' } }"
             class="studio-action is-toggle"
           >
             <Icon :name="batch ? 'sparkles' : 'grid'" size="sm" />{{ t(batch ? 'studio.singleMode' : 'studio.batchImage') }}
           </RouterLink>
           <RouterLink
-            v-if="mode === 'image' && canUseBatchImage && !auth.isSimpleMode"
+            v-if="batchAvailable"
             to="/batch-image"
             class="studio-action"
           >
@@ -54,7 +54,8 @@ const auth = useAuthStore(),
   { t } = useI18n(),
   { canUseBatchImage, refreshBatchImageAccess } = useBatchImageAccess()
 const route = useRoute()
-const batch = computed(() => props.mode === 'image' && route.query.batch === '1')
+const batchAvailable = computed(() => props.mode === 'image' && canUseBatchImage.value && !auth.isSimpleMode)
+const batch = computed(() => batchAvailable.value && route.query.batch === '1')
 const heroTitle = computed(() => ({ image: 'Image Studio', video: 'Video Studio', canvas: 'Canvas' })[props.mode])
 const engines = computed(
   () =>

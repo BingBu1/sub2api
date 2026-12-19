@@ -1,0 +1,92 @@
+import { beforeEach, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import type { Group } from '@/types'
+import { resolveStudioKey, studioGroups, studioKeyName } from '../studioGroup'
+import StudioGroupPicker from '../StudioGroupPicker.vue'
+import StudioChat from '../StudioChat.vue'
+
+const { list, create, getAvailable, plaza, listModels } = vi.hoisted(() => ({
+  list: vi.fn(), create: vi.fn(), getAvailable: vi.fn(), plaza: vi.fn(), listModels: vi.fn(),
+}))
+vi.mock('@/api/keys', () => ({ list, create }))
+vi.mock('@/api/groups', () => ({ getAvailable }))
+vi.mock('@/api/modelPlaza', () => ({ getModelPlaza: plaza }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 1 } }) }))
+vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }), onBeforeRouteLeave: vi.fn() }))
+vi.mock('../storage', () => ({ readItems: async () => [] }))
+vi.mock('../gateway', () => ({ listModels, isGrokVideo: () => false, isSeedance: () => false, isSeedreamImage: () => false }))
+const group = { id: 7, name: 'Studio', platform: 'openai', status: 'active', allow_image_generation: true } as Group
+const key = { id: 91, user_id: 1, key: 'mock', group_id: 7, name: studioKeyName, status: 'active' }
+const resolve = () => resolveStudioKey(1, group, () => 1)
+const global = {
+  plugins: [createI18n({ legacy: false, locale: 'zh', missingWarn: false, fallbackWarn: false })],
+  stubs: { RouterLink: { template: '<a><slot /></a>' }, ConfirmDialog: true },
+}
+beforeEach(() => {
+  vi.resetAllMocks()
+  getAvailable.mockResolvedValue([group])
+  plaza.mockResolvedValue({ groups: [] })
+  list.mockResolvedValue({ items: [], pages: 1 })
+  create.mockResolvedValue(key)
+  listModels.mockResolvedValue(['seedance-2'])
+})
+
+it('reuses the first matching active key, even on a later page', async () => {
+  list.mockResolvedValueOnce({ items: [{ ...key, name: 'personal' }], pages: 2 })
+    .mockResolvedValueOnce({ items: [key, { ...key, id: 92 }], pages: 2 })
+  expect(await resolve()).toEqual(key)
+  expect(list).toHaveBeenCalledTimes(2)
+  expect(create).not.toHaveBeenCalled()
+})
+
+it('coalesces concurrent lookups and checks again after deletion', async () => {
+  await Promise.all([resolve(), resolve(), resolve()])
+  expect(list).toHaveBeenCalledTimes(1)
+  expect(create).toHaveBeenCalledTimes(1)
+  expect(create).toHaveBeenCalledWith('Zip Studio（自动创建）', 7)
+  await resolve()
+  expect(create).toHaveBeenCalledTimes(2)
+})
+
+it('does not adopt renamed, inactive, other-group or other-owner keys', async () => {
+  list.mockResolvedValue({ pages: 1, items: [{ ...key, name: 'Mine' }, { ...key, status: 'inactive' },
+    { ...key, group_id: 9 }, { ...key, user_id: 2 }] })
+  expect(await resolve()).toEqual(key)
+  expect(create).toHaveBeenCalledTimes(1)
+})
+
+it('uses the user group list and excludes media-only and disabled groups from chat', async () => {
+  getAvailable.mockResolvedValue([group, { ...group, id: 8 }, { ...group, id: 9, status: 'inactive' },
+    { ...group, id: 10, subscription_type: 'subscription', allow_image_generation: false }])
+  plaza.mockResolvedValue({ groups: [{ id: 7, models: [{ name: 'seedream-5-0-pro' }] },
+    { id: 8, models: [{ name: 'seedance-2' }] }] })
+  expect((await studioGroups('chat')).map(g => g.id)).toEqual([10])
+  expect((await studioGroups('image')).map(g => g.id)).toEqual([7])
+})
+
+it('shows the original creation error and a manual link, then permits retry', async () => {
+  create.mockRejectedValueOnce({ message: 'group limit reached' })
+  const wrapper = mount(StudioGroupPicker, { props: { owner: 1, mode: 'image', disabled: false }, global })
+  await flushPromises()
+  expect(create).not.toHaveBeenCalled()
+  await wrapper.get('select').setValue('7')
+  await flushPromises()
+  expect(wrapper.get('[role=alert]').text()).toContain('group limit reached')
+  expect(wrapper.get('[role=alert] a').attributes('to')).toBe('/keys')
+  await wrapper.get('button').trigger('click')
+  await flushPromises()
+  expect(wrapper.emitted('select')?.at(-1)?.[0]).toMatchObject({ id: 91, group })
+  wrapper.unmount()
+})
+
+it('keeps the existing key selector in video mode without provisioning', async () => {
+  list.mockResolvedValue({ items: [{ ...key, name: 'My video key' }], pages: 1 })
+  const wrapper = mount(StudioChat, { props: { owner: 1, mode: 'video' }, global })
+  await flushPromises()
+  expect(wrapper.findComponent(StudioGroupPicker).exists()).toBe(false)
+  expect(wrapper.get('select').text()).toContain('My video key')
+  expect(listModels).toHaveBeenCalledTimes(1)
+  expect(create).not.toHaveBeenCalled()
+  wrapper.unmount()
+})
