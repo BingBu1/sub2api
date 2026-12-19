@@ -61,7 +61,7 @@
           </h1>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <span v-if="selected" class="chat-pill" :title="t('studio.key')">{{ selected.name }}</span>
+          <span v-if="selected" class="chat-pill" :title="t('studio.billingGroupLabel')">{{ selected.group?.name }}</span>
           <span v-if="model.trim()" class="chat-pill" :title="t('studio.model')">{{ model }}</span>
         </div>
       </header>
@@ -118,12 +118,7 @@
 
       <form class="chat-card space-y-3 p-4" @submit.prevent="send">
         <div class="flex flex-wrap items-end gap-3">
-          <label class="chat-field">
-            <span>{{ t('studio.key') }}</span>
-            <select v-model="keyId" class="input" :disabled="busy">
-              <option v-for="k in keys" :key="k.id" :value="k.id">{{ k.name }}</option>
-            </select>
-          </label>
+          <StudioGroupPicker class="chat-field" :owner="owner" mode="chat" :disabled="busy" @select="selected = $event" />
           <label class="chat-field chat-field-wide">
             <span>{{ t('studio.model') }}</span>
             <select
@@ -149,10 +144,6 @@
             {{ t(manual ? 'studio.modelList' : 'studio.manualModel') }}
           </button>
         </div>
-        <p v-if="keysLoaded && !keys.length" class="text-sm">
-          {{ t('studio.noKey') }}
-          <RouterLink class="text-primary-600 underline" to="/keys">{{ t('studio.manageKeys') }}</RouterLink>
-        </p>
         <p v-if="modelWarning" class="text-sm text-gray-500">{{ t('studio.modelListError') }}</p>
         <textarea
           v-model="draft"
@@ -168,7 +159,7 @@
         />
         <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
         <div class="flex items-center justify-between gap-3">
-          <span class="min-w-0 text-xs text-gray-500">{{ t('studio.enterHint') }} · {{ t('studio.billing') }}</span>
+          <span class="min-w-0 text-xs text-gray-500">{{ t('studio.enterHint') }} · {{ t('studio.groupBilling') }}</span>
           <button v-if="busy" type="button" class="chat-send is-stop" @click="controller?.abort()">
             {{ t('studio.stopText') }}
           </button>
@@ -196,7 +187,8 @@ import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import ChatSupport from './ChatSupport.vue'
-import { list } from '@/api/keys'
+import StudioGroupPicker from './StudioGroupPicker.vue'
+import { studioModelMatches } from './studioGroup'
 import type { ApiKey } from '@/types'
 import { listModels } from './gateway'
 import { readItems, removeItems, saveItem } from './storage'
@@ -209,16 +201,13 @@ const records = ref<Exchange[]>([]),
   deleting = ref(''),
   error = ref(''),
   ready = ref(false)
-const keys = ref<ApiKey[]>([]),
-  keyId = ref<number>(),
+const selected = ref<ApiKey>(),
   model = ref(''),
   models = ref<string[]>([]),
   modelWarning = ref(false),
   manual = ref(false),
-  fetchingModels = ref(false),
-  keysLoaded = ref(false)
-const selected = computed(() => keys.value.find((k) => k.id === keyId.value)),
-  visible = computed(() => records.value.filter((r) => r.thread === active.value))
+  fetchingModels = ref(false)
+const visible = computed(() => records.value.filter((r) => r.thread === active.value))
 const history = computed(() => {
   const titles = new Map<string, string>()
   for (const row of records.value) if (!titles.has(row.thread)) titles.set(row.thread, row.prompt)
@@ -284,7 +273,7 @@ watch(selected, async (k, _, cleanup) => {
   try {
     const ids = await listModels(k.key, req.signal)
     if (req.signal.aborted) return
-    models.value = ids.filter((id) => !/image|video|imagine|seedance|embedding|rerank/i.test(id))
+    models.value = ids.filter((id) => studioModelMatches(id, 'chat'))
     manual.value = !models.value.length
     model.value = models.value[0] || ''
   } catch {
@@ -303,17 +292,6 @@ onMounted(async () => {
     ready.value = true
   } catch {
     error.value = t('studio.storageFail')
-  }
-  try {
-    for (let page = 1; !lifetime.signal.aborted; page++) {
-      const data = await list(page, 100, { status: 'active' }, { signal: lifetime.signal })
-      keys.value.push(...data.items.filter((k) => k.status === 'active'))
-      if (!data.items.length || page >= data.pages) break
-    }
-    keyId.value = keys.value[0]?.id
-    keysLoaded.value = true
-  } catch (e) {
-    if (!lifetime.signal.aborted) error.value = e instanceof Error ? e.message : t('studio.error')
   }
 })
 onBeforeUnmount(() => {

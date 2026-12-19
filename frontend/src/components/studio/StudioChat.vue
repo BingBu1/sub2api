@@ -33,16 +33,16 @@
           }}</span>
         </header>
 
-        <!-- 计费密钥 -->
-        <label class="studio-field">
-          <span class="studio-label">{{ t(mode === 'video' ? 'studio.videoKey' : 'studio.key') }}</span>
+        <StudioGroupPicker v-if="mode === 'image'" :owner="owner" mode="image" :disabled="busy || loading" @select="selectImageKey" />
+        <label v-else class="studio-field">
+          <span class="studio-label">{{ t('studio.videoKey') }}</span>
           <select v-model="keyId" class="input" :disabled="busy || loading">
             <option v-for="k in keys" :key="k.id" :value="k.id">
-              {{ mode === 'video' && k.group?.name && k.group.name !== k.name ? `${k.group.name} · ${k.name}` : k.name }}
+              {{ k.group?.name && k.group.name !== k.name ? `${k.group.name} · ${k.name}` : k.name }}
             </option>
           </select>
         </label>
-        <p v-if="!loading && !keys.length" class="studio-note">
+        <p v-if="mode === 'video' && !loading && !keys.length" class="studio-note">
           {{ t('studio.noKey') }}
           <RouterLink class="studio-link" to="/keys">{{ t('studio.manageKeys') }}</RouterLink>
         </p>
@@ -275,7 +275,7 @@
 
         <section class="studio-billing" :aria-label="t('studio.billingTitle')">
           <h3>{{ t('studio.billingTitle') }}</h3>
-          <p>{{ t('studio.billing') }}{{ mode === 'video' && discount ? ' ' + t('studio.estimatedVideo') : '' }}</p>
+          <p>{{ t(mode === 'video' ? 'studio.billing' : 'studio.groupBilling') }}{{ mode === 'video' && discount ? ' ' + t('studio.estimatedVideo') : '' }}</p>
           <div class="studio-chips">
             <span>{{ t('studio.billingGroup') }}</span>
             <span>{{ t('studio.billingLocal') }}</span>
@@ -452,6 +452,8 @@ import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import type { ApiKey } from '@/types'
 import { readItems, removeItems, saveItem, safeRemote, type Mode, type Turn } from './storage'
 import BatchGrid from './BatchGrid.vue'
+import StudioGroupPicker from './StudioGroupPicker.vue'
+import { studioModelMatches } from './studioGroup'
 import { checkImage, checkVideo, generateImage, isGeminiRequest, runBatchImage, isGrokVideo, isSeedance, isSeedreamImage, isSeedreamReference, listModels, loadVideo, submitSeedreamImage, submitVideo, uploadedImage, videoReference } from './gateway'
 const props = defineProps<{ owner: number; mode: Mode; batch?: boolean }>()
 const route = useRoute(),
@@ -459,6 +461,11 @@ const route = useRoute(),
 const keys = ref<ApiKey[]>([]),
   keyId = ref<number>(),
   key = computed(() => keys.value.find((k) => k.id === keyId.value))
+// Keep the original key ID for polling previously submitted image tasks.
+function selectImageKey(selected?: ApiKey) {
+  if (selected) keys.value = [...keys.value.filter(k => k.id !== selected.id), selected]
+  keyId.value = selected?.id
+}
 const turns = ref<Turn[]>([]),
   thread = ref<string>(crypto.randomUUID()),
   prompt = ref(''),
@@ -630,9 +637,9 @@ watch([key, modelRefresh], async ([selected], [previous], cleanup) => {
   try {
     const ids = await listModels(selected.key, request.signal, selected.group?.platform)
     if (request.signal.aborted) return
-    const pattern =
-      props.mode === 'video' ? /video|seedance|hailuo|veo/i : /image|imagine|banana|imagen|seedream|绘图|生图/i
-    models.value = ids.filter((id) => pattern.test(id) && (props.mode !== 'image' || !/video/i.test(id)))
+    models.value = ids.filter(id => props.mode === 'video'
+      ? /video|seedance|hailuo|veo/i.test(id)
+      : studioModelMatches(id, 'image'))
     manualModel.value = !models.value.length
     model.value = models.value.includes(current) ? current : models.value[0] || current
   } catch {
@@ -671,12 +678,14 @@ onMounted(async () => {
         turn.error = t('studio.interrupted')
       }
     }
-    for (let page = 1; !lifetime.signal.aborted; page++) {
-      const data = await list(page, 100, { status: 'active' }, { signal: lifetime.signal })
-      keys.value.push(...data.items.filter((k) => k.status === 'active'))
-      if (page >= data.pages || !data.items.length) break
+    if (props.mode === 'video' || turns.value.some(turn => turn.status === 'pending' && turn.imageTask)) {
+      for (let page = 1; !lifetime.signal.aborted; page++) {
+        const data = await list(page, 100, { status: 'active' }, { signal: lifetime.signal })
+        keys.value.push(...data.items.filter((k) => k.status === 'active'))
+        if (page >= data.pages || !data.items.length) break
+      }
+      if (props.mode === 'video') keyId.value = keys.value[0]?.id
     }
-    keyId.value = keys.value[0]?.id
     if (!lifetime.signal.aborted) {
       pollVisible()
       timer = setInterval(pollVisible, 6000)

@@ -1,13 +1,13 @@
 import { computed, ref } from 'vue'
-import { keysAPI } from '@/api/keys'
+import { getAvailable } from '@/api/groups'
 import { useAuthStore } from '@/stores/auth'
 import type { ApiKey } from '@/types'
 
 const loaded = ref(false)
 const loading = ref(false)
-const hasAllowedBatchImageKey = ref(false)
+const hasAllowedBatchGroup = ref(false)
 let pendingLoad: Promise<boolean> | null = null
-const pageSize = 100
+const accessOwner = ref<number>()
 
 // A key is usable for batch images only while both the key and its group are active.
 // Keys bound to a disabled group are rejected by the gateway with GROUP_DISABLED (403).
@@ -22,60 +22,42 @@ export function keyAllowsBatchImage(key: ApiKey): boolean {
 
 async function loadBatchImageAccess(force = false): Promise<boolean> {
   const authStore = useAuthStore()
-  if (!authStore.isAuthenticated) {
-    loaded.value = true
-    hasAllowedBatchImageKey.value = false
-    return false
+  const owner = authStore.user?.id
+  if (accessOwner.value !== owner || !authStore.isAuthenticated || authStore.isSimpleMode) {
+    accessOwner.value = owner
+    loaded.value = loading.value = hasAllowedBatchGroup.value = false
+    pendingLoad = null
   }
-
-  if (loaded.value && !force) {
-    return hasAllowedBatchImageKey.value
-  }
-
-  if (pendingLoad && !force) {
-    return pendingLoad
-  }
+  if (!owner || !authStore.isAuthenticated || authStore.isSimpleMode) return false
+  if (pendingLoad) return pendingLoad
+  if (loaded.value && !force) return hasAllowedBatchGroup.value
 
   loading.value = true
-  pendingLoad = (async () => {
-    let page = 1
-    while (true) {
-      const response = await keysAPI.list(page, pageSize, {
-        status: 'active',
-        sort_by: 'created_at',
-        sort_order: 'desc'
-      })
-
-      if ((response.items || []).some(keyAllowsBatchImage)) {
-        hasAllowedBatchImageKey.value = true
-        loaded.value = true
-        return true
-      }
-
-      if (page >= response.pages || (response.items || []).length === 0) {
-        hasAllowedBatchImageKey.value = false
-        loaded.value = true
-        return false
-      }
-
-      page += 1
-    }
-  })()
+  const request = getAvailable()
+    .then(groups => {
+      if (pendingLoad !== request) return false
+      hasAllowedBatchGroup.value = groups.some(group => group.status === 'active' && group.allow_batch_image_generation === true)
+      loaded.value = true
+      return hasAllowedBatchGroup.value
+    })
     .catch(() => {
-      hasAllowedBatchImageKey.value = false
-      loaded.value = false
+      if (pendingLoad === request) loaded.value = hasAllowedBatchGroup.value = false
       return false
     })
     .finally(() => {
-      loading.value = false
-      pendingLoad = null
+      if (pendingLoad === request) {
+        loading.value = false
+        pendingLoad = null
+      }
     })
-
-  return pendingLoad
+  pendingLoad = request
+  return request
 }
 
 export function useBatchImageAccess() {
-  const canUseBatchImage = computed(() => hasAllowedBatchImageKey.value)
+  const auth = useAuthStore()
+  const canUseBatchImage = computed(() => auth.isAuthenticated && !auth.isSimpleMode &&
+    auth.user?.id === accessOwner.value && hasAllowedBatchGroup.value)
 
   return {
     canUseBatchImage,
