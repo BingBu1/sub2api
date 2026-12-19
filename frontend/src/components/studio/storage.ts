@@ -13,6 +13,8 @@ export interface Turn {
   released?: boolean
   references?: string[]
   imageTask?: string
+  refunded?: boolean
+  imageSaveFailed?: boolean
   batch?: string
   batchIndex?: number
   batchState?: 'queued' | 'submitted' | 'generating'

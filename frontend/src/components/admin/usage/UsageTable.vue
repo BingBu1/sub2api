@@ -218,6 +218,7 @@
             @mouseleave="!isMobile && scheduleHide(hideTooltip)"
             @click="showTooltip($event, row)">
             <span class="flex items-center gap-1.5">
+              <span v-if="row.request_id?.startsWith('image_task_refund:') && row.actual_cost < 0" class="rounded bg-emerald-100 px-1.5 py-0.5 text-xs text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200">{{ t('studio.refunded') }}</span>
               <span class="font-medium text-green-600 dark:text-green-400">{{ usageCurrencySymbol(row) }}{{ row.actual_cost?.toFixed(6) || '0.000000' }}</span>
               <span
                 v-if="showLongContextBadge && row.long_context_billing_applied"

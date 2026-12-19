@@ -369,7 +369,11 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	// Create usage log
 	durationMs := int(result.Duration.Milliseconds())
 	accountRateMultiplier := account.BillingRateMultiplier()
-	requestID := resolveUsageBillingRequestID(ctx, result.RequestID)
+	upstreamBillingID := result.RequestID
+	if id := ImageTaskBillingRequestID(ctx); id != "" {
+		upstreamBillingID = id
+	}
+	requestID := resolveUsageBillingRequestID(ctx, upstreamBillingID)
 	if result.OpenAIWSMode {
 		if upstreamRequestID := strings.TrimSpace(result.RequestID); upstreamRequestID != "" {
 			requestID = upstreamRequestID

@@ -248,6 +248,12 @@ func (h *AsyncImageHandler) run(taskID, platform string, taskCtx *gin.Context, r
 		}
 	}()
 
+	completionCtx := context.Background()
+	if !urlOnly {
+		ctx := service.WithImageTaskBilling(taskCtx.Request.Context(), taskID)
+		taskCtx.Request = taskCtx.Request.WithContext(ctx)
+		completionCtx = service.CopyImageTaskBilling(ctx, completionCtx)
+	}
 	h.execute(platform, taskCtx)
 	body := bytes.TrimSpace(recorder.Body.Bytes())
 	if err := taskCtx.Request.Context().Err(); err != nil && len(body) == 0 {
@@ -267,7 +273,7 @@ func (h *AsyncImageHandler) run(taskID, platform string, taskCtx *gin.Context, r
 		if urlOnly {
 			complete = h.tasks.CompleteWithURLs
 		}
-		if err := complete(context.Background(), taskID, statusCode, json.RawMessage(body)); err != nil {
+		if err := complete(completionCtx, taskID, statusCode, json.RawMessage(body)); err != nil {
 			logger.L().Error("image_task.complete_store_failed", zap.String("task_id", taskID), zap.Error(err))
 		}
 		return

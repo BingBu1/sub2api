@@ -360,7 +360,10 @@
             </p>
             <p v-if="turn.task?.startsWith('studio-')" class="break-all text-xs text-gray-500">{{ t('studio.submissionID') }} {{ turn.task }}</p>
             <p v-if="turn.released" class="studio-error">{{ t('studio.released') }}</p>
-            <p v-if="turn.error" class="studio-error">{{ turn.error }}</p>
+            <p v-if="turn.error" class="studio-error">
+              {{ turn.imageSaveFailed ? t(turn.refunded ? 'studio.imageRefundSuccess' : 'studio.imageRefundPending') : turn.error }}
+              <span v-if="turn.refunded" class="ml-1 rounded bg-emerald-100 px-1.5 py-0.5 text-xs text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200">{{ t('studio.refunded') }}</span>
+            </p>
             <div v-if="turn.references?.length" class="flex flex-wrap items-center gap-2 text-xs text-gray-500">
               <span>{{ t('studio.usedReferences') }}</span>
               <img v-for="(src, index) in turn.references" :key="index" :src="src" :alt="`${t('studio.referenceImage')} ${index + 1}`" class="h-9 w-9 rounded-lg object-cover" referrerpolicy="no-referrer" />
