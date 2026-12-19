@@ -14,20 +14,19 @@ export function studioModelMatches(name: string, mode: StudioMode) {
 }
 
 export async function studioGroups(mode: StudioMode): Promise<Group[]> {
-  // The plaza can rule out media-only groups, but never grants access. Private
-  // subscription groups need not appear in the public model catalog.
-  const [available, plaza] = await Promise.all([getAvailable(), getModelPlaza().catch(() => null)])
-  const catalog = new Map(plaza?.groups?.map(group => [group.id, group.models]))
+  // The signed-in catalog includes authorized subscription groups. Binding
+  // permission alone does not mean a group still serves models for this mode.
+  const [available, plaza] = await Promise.all([getAvailable(), getModelPlaza()])
+  const catalog = new Map(plaza.groups.map(group => [group.id, group.models]))
   return available.filter(group => {
     if (group.status !== 'active' || group.claude_code_only) return false
     const models = catalog.get(group.id)
-    if (models?.length && !models.some(model => studioModelMatches(model.name, mode))) return false
+    if (!models?.some(model => studioModelMatches(model.name, mode))) return false
     if (mode === 'image') {
       return group.allow_image_generation && ['openai', 'grok', 'gemini'].includes(group.platform)
     }
     const gateway = getPlatformSpec(group.platform)?.gateway
-    if (!gateway || gateway === 'antigravity') return false
-    return !!models?.length || !group.allow_image_generation
+    return !!gateway && gateway !== 'antigravity'
   })
 }
 
