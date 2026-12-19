@@ -43,6 +43,24 @@ func TestIsMigrationChecksumCompatible(t *testing.T) {
 		require.True(t, ok)
 	})
 
+	t.Run("299 CRLF历史checksum可兼容", func(t *testing.T) {
+		ok := isMigrationChecksumCompatible(
+			"299_affiliate_custom_duration.sql",
+			"8b488735e39f7b958ca7dbc862bdf74e8a9a8ed2933d2166901d193021e1970c",
+			"236fbec9b455a3abce417dea98d1e26599ba24db6d919f1eb9aeef5347bd50c6",
+		)
+		require.True(t, ok)
+	})
+
+	t.Run("299在未知文件checksum下不兼容", func(t *testing.T) {
+		ok := isMigrationChecksumCompatible(
+			"299_affiliate_custom_duration.sql",
+			"8b488735e39f7b958ca7dbc862bdf74e8a9a8ed2933d2166901d193021e1970c",
+			"0000000000000000000000000000000000000000000000000000000000000000",
+		)
+		require.False(t, ok)
+	})
+
 	t.Run("非白名单迁移不兼容", func(t *testing.T) {
 		ok := isMigrationChecksumCompatible(
 			"001_init.sql",
