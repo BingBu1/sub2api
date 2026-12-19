@@ -68,6 +68,7 @@ export default {
   keys: {
     title: 'API Keys',
     description: 'Manage your API keys and access tokens',
+    studioKeyHint: 'Automatically created by Zip Image or Zip Chat',
     searchPlaceholder: 'Search name or key...',
     endpoints: {
       title: 'API Endpoints',

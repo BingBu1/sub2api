@@ -68,6 +68,7 @@ export default {
   keys: {
     title: 'API 密钥',
     description: '管理您的 API 密钥和访问令牌',
+    studioKeyHint: '由 Zip 生图 / Zip Chat 自动创建',
     searchPlaceholder: '搜索名称或Key...',
     endpoints: {
       title: 'API 端点',

@@ -152,6 +152,9 @@
                 :title="t('keys.ipRestrictionEnabled')"
               />
             </div>
+            <p v-if="value === studioKeyName" class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              {{ t('keys.studioKeyHint') }}
+            </p>
           </template>
 
           <template #cell-group="{ row }">
@@ -1330,6 +1333,7 @@ import type { Column } from '@/components/common/types'
 import type { BatchApiKeyUsageStats } from '@/api/usage'
 import { formatDateTime } from '@/utils/format'
 import { maskApiKey } from '@/utils/maskApiKey'
+import { studioKeyName } from '@/components/studio/studioGroup'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import { platformBadgeLightClass } from '@/utils/platformColors'
 import { KEY_GROUP_PROVIDERS, KEY_GROUP_PROVIDER_ICONS, getKeyGroupProvider, type KeyGroupProvider } from '@/utils/keyGroupProviders'
