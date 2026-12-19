@@ -18,7 +18,13 @@ export async function gateway(path: string, key: string, signal: AbortSignal, bo
     credentials: 'omit'
   })
   if (!response.ok) {
-    const detail = await response.json().catch(() => ({}))
+    const body = await response.text()
+    if (response.status === 404 && path.endsWith('/async') &&
+      (body.includes('async image tasks are not enabled') || body.includes('Images API is not supported for this platform'))) {
+      throw new AsyncUnavailable(body.slice(0, 350))
+    }
+    let detail
+    try { detail = JSON.parse(body) } catch { /* Non-JSON gateway error */ }
     throw Object.assign(
       new Error(String(detail?.error?.message || detail?.message || `HTTP ${response.status}`).slice(0, 350)),
       { code: detail?.error?.code || detail?.code, status: response.status }
@@ -104,6 +110,12 @@ async function generateGeminiImage(key: string, model: string, prompt: string, r
   return results
 }
 
+class AsyncUnavailable extends Error {}
+
+export function isGeminiRequest(model: string, platform?: string) {
+  return platform === 'gemini' || (!platform && /^gemini-/i.test(model))
+}
+
 export async function generateImage(
   key: string,
   model: string,
@@ -114,9 +126,17 @@ export async function generateImage(
 ) {
   const references = typeof previous === 'string' ? [previous] : previous || []
   if (!references.every(safeImage)) throw new Error('Invalid image URL')
-  if (options.platform === 'gemini' || (!options.platform && /^gemini-/i.test(model))) {
+  if (isGeminiRequest(model, options.platform)) {
     return generateGeminiImage(key, model, prompt, references, signal, options)
   }
+  const response = await requestImage(key, model, prompt, references, signal, options, false)
+  return readImageResults(await response.json())
+}
+
+async function requestImage(
+  key: string, model: string, prompt: string, references: string[], signal: AbortSignal,
+  options: ImageOptions, background: boolean
+) {
   const parameters = {
     model,
     prompt,
@@ -125,9 +145,9 @@ export async function generateImage(
     n: options.count ?? 1
   }
   let response: Response
-  if (!references.length) response = await gateway('/v1/images/generations', key, signal, parameters)
+  if (!references.length) response = await gateway(background ? '/v1/images/generations/async' : '/v1/images/generations', key, signal, parameters)
   else if (references.some(safeRemote) || /grok-imagine/i.test(model)) {
-    response = await gateway('/v1/images/edits', key, signal, {
+    response = await gateway(background ? '/v1/images/edits/async' : '/v1/images/edits', key, signal, {
       ...parameters,
       images: references.map((image_url) => ({ image_url }))
     })
@@ -140,9 +160,34 @@ export async function generateImage(
       const blob = new Blob([bytes], { type: mimeType })
       form.append(references.length === 1 ? 'image' : 'image[]', blob, `image-${index}.${blob.type.split('/')[1]}`)
     }
-    response = await gateway('/v1/images/edits', key, signal, form)
+    response = await gateway(background ? '/v1/images/edits/async' : '/v1/images/edits', key, signal, form)
   }
-  return readImageResults(await response.json())
+  return response
+}
+
+export async function submitStudioImage(
+  key: string, model: string, prompt: string, previous: string | string[] | undefined, signal: AbortSignal,
+  options: ImageOptions = {}
+) {
+  const references = typeof previous === 'string' ? [previous] : previous || []
+  if (!references.every(safeImage)) throw new Error('Invalid image URL')
+  const response = await requestImage(key, model, prompt, references, signal, options, true)
+  return readTaskID(response)
+}
+
+// Only an explicit rejection before acceptance permits a second, synchronous request.
+export async function runBatchImage(
+  session: { unavailable: boolean }, ...args: Parameters<typeof generateImage>
+) {
+  if (!session.unavailable && !isGeminiRequest(args[1], args[5]?.platform)) {
+    try {
+      return { status: 'pending' as const, imageTask: await submitStudioImage(...args) }
+    } catch (error) {
+      if (!(error instanceof AsyncUnavailable)) throw error
+      session.unavailable = true
+    }
+  }
+  return { status: 'ready' as const, images: await generateImage(...args) }
 }
 
 export async function submitSeedreamImage(
@@ -156,6 +201,11 @@ export async function submitSeedreamImage(
     resolution: options.resolution, ratio: options.ratio,
     ...(references.length ? { reference_image_urls: references } : {})
   })
+  return readTaskID(response)
+}
+
+async function readTaskID(response: Response) {
+  if (response.status !== 202) throw new Error('Invalid image task status')
   const { id } = await response.json()
   if (typeof id !== 'string' || !/^imgtask_[a-f0-9]{32}$/.test(id)) throw new Error('Invalid image task ID')
   return id

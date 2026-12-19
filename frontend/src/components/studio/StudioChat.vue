@@ -4,7 +4,7 @@
     <aside class="studio-panel studio-settings" :aria-label="t('studio.settings')">
       <form
         class="studio-form"
-        @submit.prevent="batch ? sendBatch() : send()"
+        @submit.prevent="batch ? requestBatch() : send()"
         @dragover.prevent="supportsReferences && !busy"
         @drop.prevent="attachFiles($event.dataTransfer?.files)"
         @paste="pasteFiles"
@@ -253,7 +253,7 @@
           />
         </label>
         <p v-if="batch && batchLines.length > batchLimit" role="alert" class="studio-error">{{ t('studio.batchTooMany', { limit: batchLimit }) }}</p>
-        <p v-else-if="batch" class="studio-hint">{{ t('studio.batchNote', { concurrency: batchConcurrency }) }}</p>
+        <p v-else-if="batch" class="studio-hint">{{ batchHint }}</p>
 
         <div v-if="seedreamImage && /[@＠]$/.test(prompt) && references.length" class="flex flex-wrap gap-2" :aria-label="t('studio.referenceImage')">
           <button v-for="(src, index) in references" :key="index" class="btn btn-secondary btn-sm" type="button" @click="mentionReference(index)">
@@ -266,7 +266,7 @@
         </p>
 
         <button type="submit" class="studio-submit" :disabled="batch ? !canSendBatch : !canSend">
-          <template v-if="batchProgress">{{ t('studio.batchProgress', batchProgress) }}</template>
+          <template v-if="batchProgress">{{ t('studio.batchSubmitting', batchProgress) }}</template>
           <template v-else-if="batch && !busy">{{
             t('studio.batchSubmit', { count: batchLines.length, images: batchLines.length * batchImagesPerLine })
           }}</template>
@@ -295,7 +295,7 @@
           ></span>
           {{
             batchProgress
-              ? t('studio.batchProgress', batchProgress)
+              ? t('studio.batchSubmitting', batchProgress)
               : busy || visible.some((turn) => turn.status === 'pending' || turn.status === 'sending')
               ? t('studio.generatingNow')
               : visible.length
@@ -341,7 +341,7 @@
         </div>
 
         <div v-else class="studio-results">
-          <article v-for="turn in visible" :key="turn.id" class="studio-turn">
+          <article v-for="turn in listTurns" :key="turn.id" class="studio-turn">
             <div class="flex flex-wrap items-start justify-between gap-2">
               <p class="studio-turn-prompt">{{ turn.prompt }}</p>
               <button
@@ -412,9 +412,21 @@
               >
             </template>
           </article>
+          <BatchGrid v-for="(rows, index) in batches" :key="rows[0].batch" :rows="rows" :number="index + 1" />
         </div>
       </div>
     </div>
+
+    <ConfirmDialog
+      :show="confirmBatch"
+      :title="t('studio.batchImage')"
+      :message="t('studio.batchConfirm', { count: batchLines.length, images: batchLines.length * batchImagesPerLine })"
+      :confirm-text="t('studio.batchStart')"
+      @cancel="confirmBatch = false"
+      @confirm="sendBatch"
+    >
+      <p class="studio-hint">{{ batchHint }}</p>
+    </ConfirmDialog>
 
     <ConfirmDialog
       :show="!!failedRemoval"
@@ -430,13 +442,14 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { onBeforeRouteLeave, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { list } from '@/api/keys'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import type { ApiKey } from '@/types'
 import { readItems, removeItems, saveItem, safeRemote, type Mode, type Turn } from './storage'
-import { checkImage, checkVideo, generateImage, isGrokVideo, isSeedance, isSeedreamImage, isSeedreamReference, listModels, loadVideo, submitSeedreamImage, submitVideo, uploadedImage, videoReference } from './gateway'
+import BatchGrid from './BatchGrid.vue'
+import { checkImage, checkVideo, generateImage, isGeminiRequest, runBatchImage, isGrokVideo, isSeedance, isSeedreamImage, isSeedreamReference, listModels, loadVideo, submitSeedreamImage, submitVideo, uploadedImage, videoReference } from './gateway'
 const props = defineProps<{ owner: number; mode: Mode; batch?: boolean }>()
 const route = useRoute(),
   { t } = useI18n()
@@ -449,6 +462,19 @@ const turns = ref<Turn[]>([]),
   model = ref(''),
   models = ref<string[]>([])
 const visible = computed(() => turns.value.filter((turn) => turn.thread === thread.value))
+const listTurns = computed(() => props.batch ? visible.value.filter(turn => !turn.batch) : visible.value)
+const batches = computed(() => {
+  const grouped = new Map<string, Turn[]>()
+  if (props.batch) {
+    for (const turn of visible.value) {
+      if (!turn.batch) continue
+      const rows = grouped.get(turn.batch) || []
+      rows.push(turn)
+      grouped.set(turn.batch, rows)
+    }
+  }
+  return Array.from(grouped.values(), rows => rows.sort((a, b) => (a.batchIndex ?? 0) - (b.batchIndex ?? 0)))
+})
 const failedTurns = computed(() => visible.value.filter((turn) => turn.status === 'failed'))
 const failedRemoval = ref<string[]>()
 const removingFailed = ref(false)
@@ -738,69 +764,98 @@ const batchProgress = ref<{ done: number; total: number }>()
 const canSendBatch = computed(() =>
   props.batch === true && props.mode === 'image' && canSend.value && batchLines.value.length <= batchLimit
 )
-async function generateBatchLine(selected: ApiKey, modelId: string, text: string, previous: string[] | undefined) {
-  const seedream = isSeedreamImage(modelId)
-  const requestPrompt = seedream ? seedreamRequestPrompt(text, previous || []) : text
-  if (requestPrompt === undefined) {
-    error.value = t('studio.missingReference')
-    return false
+const confirmBatch = ref(false)
+const batchSession = ref({ unavailable: false })
+const batchHint = computed(() => {
+  if (!seedreamImage.value) {
+    if (isGeminiRequest(model.value, key.value?.group?.platform)) return t('studio.batchNote', { concurrency: batchConcurrency })
+    if (batchSession.value.unavailable) return t('studio.batchFallback')
   }
-  const id = crypto.randomUUID()
-  turns.value.push({
-    id,
-    thread: thread.value,
-    keyId: selected.id,
-    model: modelId,
-    prompt: text,
-    ...(seedream && previous ? { references: [...previous] } : {}),
-    status: 'sending'
-  })
-  const turn = turns.value[turns.value.length - 1]
-  if (!(await save(turn))) {
-    turns.value = turns.value.filter((item) => item.id !== id)
-    return false
-  }
+  return t('studio.batchBackground')
+})
+function requestBatch() {
+  if (canSendBatch.value) confirmBatch.value = true
+}
+const inFlight = computed(() => !!batchProgress.value && batchProgress.value.done < batchProgress.value.total)
+function warnBeforeUnload(event: BeforeUnloadEvent) {
+  if (!inFlight.value) return
+  event.preventDefault()
+  event.returnValue = true
+}
+watch(inFlight, active => {
+  if (active) window.addEventListener('beforeunload', warnBeforeUnload)
+  else window.removeEventListener('beforeunload', warnBeforeUnload)
+}, { flush: 'sync' })
+onBeforeUnmount(() => window.removeEventListener('beforeunload', warnBeforeUnload))
+onBeforeRouteLeave(() => !inFlight.value || window.confirm(t('studio.batchLeave')))
+
+async function generateBatchLine(selected: ApiKey, turn: Turn, previous: string[] | undefined) {
+  const seedream = isSeedreamImage(turn.model)
+  turn.batchState = 'generating'
   try {
+    const requestPrompt = seedream ? seedreamRequestPrompt(turn.prompt, previous || []) : turn.prompt
+    if (requestPrompt === undefined) throw new Error(t('studio.missingReference'))
+    if (!(await save(turn))) throw new Error(t('studio.storageError'))
+    if (lifetime.signal.aborted) return
     if (seedream) {
-      turn.imageTask = await submitSeedreamImage(selected.key, modelId, requestPrompt, previous, lifetime.signal, seedreamRequestOptions())
+      turn.imageTask = await submitSeedreamImage(selected.key, turn.model, requestPrompt, previous, lifetime.signal, seedreamRequestOptions())
       turn.status = 'pending'
     } else {
-      turn.images = await generateImage(selected.key, modelId, requestPrompt, previous, lifetime.signal, imageRequestOptions(selected))
-      turn.status = 'ready'
+      const result = await runBatchImage(batchSession.value, selected.key, turn.model, requestPrompt, previous, lifetime.signal, imageRequestOptions(selected))
+      Object.assign(turn, result)
     }
-    return true
+    if (turn.imageTask) turn.batchState = 'submitted'
   } catch (e) {
-    if (lifetime.signal.aborted) return false
+    if (lifetime.signal.aborted) return
     turn.status = 'failed'
     turn.error = message(e)
-    return false
   } finally {
-    if (!lifetime.signal.aborted) await save(turn)
+    if (batchProgress.value) batchProgress.value.done++
+    if (!lifetime.signal.aborted || turn.imageTask) await save(turn)
   }
 }
+let latestBatch: string | undefined
+let retryText = ''
+function updateRetryLines(batch: string) {
+  // Never replace a draft the user has started while waiting for a result.
+  if (batch !== latestBatch || !props.batch || prompt.value !== retryText) return
+  retryText = visible.value.filter(row => row.batch === batch && row.status === 'failed').map(row => row.prompt).join('\n')
+  prompt.value = retryText
+}
 async function sendBatch() {
+  if (!confirmBatch.value) return
+  confirmBatch.value = false
   const selected = key.value, modelId = model.value.trim(), lines = [...batchLines.value]
   if (!selected || !canSendBatch.value) return
   busy.value = true
   following = true
   error.value = ''
   const previous = references.value.length ? [...references.value] : undefined
-  const failed = new Set<number>()
-  batchProgress.value = { done: 0, total: lines.length }
+  const batch = crypto.randomUUID()
+  latestBatch = batch
+  retryText = prompt.value
+  const start = turns.value.length
+  for (const [index, text] of lines.entries()) {
+    turns.value.push({
+      id: crypto.randomUUID(), thread: thread.value, keyId: selected.id, model: modelId, prompt: text,
+      ...(isSeedreamImage(modelId) && previous ? { references: [...previous] } : {}),
+      batch, batchIndex: index + 1, batchState: 'queued', status: 'sending'
+    })
+  }
+  const rows = turns.value.slice(start)
+  batchProgress.value = { done: 0, total: rows.length }
   let next = 0
   const worker = async () => {
-    while (next < lines.length && !lifetime.signal.aborted) {
-      const index = next++
-      if (!(await generateBatchLine(selected, modelId, lines[index], previous))) failed.add(index)
-      if (batchProgress.value) batchProgress.value.done++
+    while (next < rows.length && !lifetime.signal.aborted) {
+      await generateBatchLine(selected, rows[next++], previous)
     }
   }
   try {
-    await Promise.all(Array.from({ length: Math.min(batchConcurrency, lines.length) }, worker))
+    await Promise.all(Array.from({ length: Math.min(batchConcurrency, rows.length) }, worker))
   } finally {
     if (!lifetime.signal.aborted) {
-      // Keep only the lines that did not produce a result so they can be retried.
-      prompt.value = lines.filter((_, index) => failed.has(index)).join('\n')
+      retryText = rows.filter(row => row.status === 'failed').map(row => row.prompt).join('\n')
+      prompt.value = retryText
     }
     batchProgress.value = undefined
     busy.value = false
@@ -915,6 +970,8 @@ async function poll(turn: Turn) {
     const local = turn.task?.startsWith('studio-')
     const prior = turn.submissionState
     Object.assign(turn, { error: undefined }, update)
+    if (turn.batch && update.status === 'pending') turn.batchState = 'generating'
+    if (turn.batch && update.status === 'failed' && !busy.value) updateRetryLines(turn.batch)
     if (update.status !== 'pending' || (local && prior !== turn.submissionState)) await save(turn)
   } catch (e) {
     if (!lifetime.signal.aborted) {
@@ -926,6 +983,7 @@ async function poll(turn: Turn) {
       } else if (props.mode === 'image' && status === 404) {
         turn.status = 'failed'
         turn.error = t('studio.imageTaskMissing')
+        if (turn.batch && !busy.value) updateRetryLines(turn.batch)
         await save(turn)
       } else {
         turn.error = message(e)
