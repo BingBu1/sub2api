@@ -28,7 +28,7 @@ export default {
     },
     noCategory: 'Uncategorized',
     empty: 'No support conversations yet',
-    emptyHint: 'Send a message above to start a conversation.',
+    emptyHint: 'Send a message below to start a conversation.',
     adminEmpty: 'No matching tickets',
     unread: 'New reply',
     newFromUser: 'New message from the user',

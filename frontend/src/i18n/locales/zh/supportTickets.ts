@@ -28,7 +28,7 @@ export default {
     },
     noCategory: '未分类',
     empty: '还没有客服对话',
-    emptyHint: '在上方输入消息即可联系在线客服。',
+    emptyHint: '在下方输入消息即可联系在线客服。',
     adminEmpty: '没有符合条件的工单',
     unread: '有新回复',
     newFromUser: '用户有新消息',
