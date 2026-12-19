@@ -2,21 +2,24 @@
   <Transition name="chat-panel" appear>
     <dialog v-if="open" ref="dialog" class="chat-panel" :class="kind" :aria-label="label"
       @cancel.prevent="close" @click.self="close" @keydown.esc.prevent.stop="close">
-      <div class="surface" @touchstart.passive="begin" @touchend.passive="finish" @touchcancel="start = undefined">
+      <div ref="surface" class="surface" @scroll.passive="updateFade" @touchstart.passive="begin" @touchend.passive="finish" @touchcancel="start = undefined">
         <button v-if="kind === 'sheet'" type="button" class="grab" :aria-label="t('common.close')" @click="close">
           <span />
         </button>
         <button v-if="kind === 'photo'" type="button" class="dismiss" :aria-label="t('common.close')" @click="close">
           <Icon name="x" />
         </button>
-        <slot />
+        <div v-if="kind === 'sheet'" ref="options"><slot /></div>
+        <slot v-else />
       </div>
+      <div v-if="more" class="sheet-fade" aria-hidden="true" />
     </dialog>
   </Transition>
 </template>
 
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
+import { useResizeObserver } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 
@@ -25,6 +28,22 @@ const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 const dialog = ref<HTMLDialogElement>()
 const close = () => emit('close')
+const surface = ref<HTMLElement>()
+const options = ref<HTMLElement>()
+const more = ref(false)
+function updateFade() {
+  const el = surface.value
+  more.value = !!options.value && !!el && el.scrollHeight - el.scrollTop - el.clientHeight > 1
+}
+useResizeObserver([surface, options], updateFade)
+function revealGroup() {
+  const el = surface.value
+  const selected = options.value?.querySelector<HTMLElement>('[data-chat-groups] [aria-pressed="true"]')
+  if (el && selected && selected.offsetTop + selected.offsetHeight > el.clientHeight - 44) {
+    el.scrollTop = selected.offsetTop - (el.clientHeight - selected.offsetHeight) / 2
+  }
+  updateFade()
+}
 let start: Touch | undefined
 function begin(e: TouchEvent) {
   const surface = e.currentTarget as HTMLElement
@@ -53,6 +72,7 @@ function release() {
 watch(dialog, el => {
   if (!el) return release()
   el.showModal()
+  if (props.kind === 'sheet') revealGroup()
   entry = crypto.randomUUID()
   history.pushState({ ...history.state, chatPanel: entry }, '')
   window.addEventListener('popstate', onBack)
@@ -78,9 +98,14 @@ html:has(dialog.chat-panel[open]) { overflow: hidden; overscroll-behavior: none;
   box-shadow: 4px 0 24px rgb(0 0 0 / 12%);
 }
 .sheet .surface {
-  position: absolute; bottom: 0; width: 100%; max-height: 82dvh; overflow-y: auto;
+  position: absolute; bottom: 0; width: 100%; max-height: 85dvh; overflow-y: auto;
   padding: 0 16px max(22px, env(safe-area-inset-bottom)); border-radius: 22px 22px 0 0;
 }
+.sheet-fade {
+  position: absolute; inset: auto 0 0; height: 44px; pointer-events: none;
+  background: linear-gradient(transparent, #fff);
+}
+.sheet-fade:is(.dark *) { background: linear-gradient(transparent, #141922); }
 .chat-panel:is(.dark *) { color: #e5e7eb; background: rgb(0 0 0 / 55%); }
 .chat-panel:is(.dark *) .surface { background: #141922; }
 .grab { display: grid; width: 100%; height: 44px; place-items: start center; padding-top: 10px; touch-action: none; }

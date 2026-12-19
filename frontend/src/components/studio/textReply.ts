@@ -9,12 +9,23 @@ export interface Exchange {
   complete: boolean
   imageCount?: number
 }
+// Only the last completed turn with images supplies photos on the next request.
+export function chatImageHistory(history: Exchange[]) {
+  let recent: Exchange | undefined
+  let hasOlder = false
+  for (const item of history) {
+    if (!item.complete || !item.imageCount) continue
+    if (recent) hasOlder = true
+    recent = item
+  }
+  return { recent, hasOlder }
+}
 export async function chatMessages(
   history: Exchange[], prompt: string, attachments: Blob[] = [],
   saved = new Map<string, Blob[]>(), allowImages = true
 ) {
   const turns = history.filter(item => item.complete)
-  const recent = allowImages ? [...turns].reverse().find(item => item.imageCount) : undefined
+  const recent = allowImages ? chatImageHistory(turns).recent : undefined
   async function userMessage(text: string, photos: Blob[], count: number) {
     const content = [text, ...Array(Math.max(0, count - photos.length)).fill('[图片]')].filter(Boolean).join('\n')
     if (!photos.length) return { role: 'user', content }

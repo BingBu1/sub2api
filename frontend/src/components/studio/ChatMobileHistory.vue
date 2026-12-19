@@ -1,5 +1,5 @@
 <template>
-  <button type="button" class="new-thread" :disabled="busy" @click="emit('new')">
+  <button type="button" class="new-thread" :disabled="newDisabled" :aria-disabled="newDisabled" @click="newThread">
     <Icon name="edit" />{{ t('studio.newChat') }}
   </button>
   <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain" @scroll="cancelPress">
@@ -23,9 +23,14 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
-const props = defineProps<{ items: { id: string; title: string; at: number }[]; active: string; busy: boolean }>()
+const props = defineProps<{ items: { id: string; title: string; at: number }[]; active: string; busy: boolean; newDisabled: boolean }>()
 const emit = defineEmits<{ new: []; remove: [id: string]; select: [id: string] }>()
 const { t } = useI18n()
+function newThread(event: MouseEvent) {
+  // Release the native modal's focus trap before focusing the composer in this tap.
+  ;(event.currentTarget as HTMLElement).closest('dialog')?.close()
+  emit('new')
+}
 const sections = computed(() => {
   const today = new Date().setHours(0, 0, 0, 0)
   const recent = [...props.items].sort((a, b) => b.at - a.at)
@@ -52,6 +57,7 @@ onBeforeUnmount(cancelPress)
 <style scoped>
 .new-thread, .thread { border-radius: 12px; min-height: 46px; padding: 10px 12px; font-size: 15px; }
 .new-thread { display: flex; align-items: center; gap: 8px; font-weight: 600; background: white; border: 1px solid #e5e7eb; }
+.new-thread:disabled { opacity: .35; }
 .new-thread:is(.dark *) { background: #1a1f29; border-color: #2b3240; }
 .thread { @apply min-w-0 flex-1 select-none truncate text-left; -webkit-touch-callout: none; }
 .thread[aria-current] { background: #e8edf7; font-weight: 600; }
