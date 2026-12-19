@@ -100,7 +100,7 @@
               </span>
               <div class="min-w-0 flex-1">
                 <p class="mb-1 text-xs text-gray-500">{{ t('studio.assistant') }} · {{ item.model }}</p>
-                <p class="whitespace-pre-wrap break-words leading-relaxed">{{ item.answer }}</p>
+                <ChatAnswer :text="item.answer" :streaming="inFlight === item.id" />
                 <p
                   v-if="!item.complete"
                   role="status"
@@ -177,6 +177,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import ChatAnswer from './ChatAnswer.vue'
 import StudioGroupPicker from './StudioGroupPicker.vue'
 import { studioModelMatches } from './studioGroup'
 import type { ApiKey } from '@/types'
@@ -240,7 +241,7 @@ async function deleteThread() {
       records.value.filter((r) => r.thread === id).map((r) => r.id)
     )
     records.value = records.value.filter((r) => r.thread !== id)
-    if (active.value === id) selectThread(history.value[0]?.id || crypto.randomUUID())
+    if (active.value === id) startNew()
   } catch {
     error.value = t('studio.storageFail')
   } finally {
@@ -269,7 +270,6 @@ watch([selected, modelRefresh], async ([k], _, cleanup) => {
 onMounted(async () => {
   try {
     records.value = await readItems<Exchange>(owner, collection)
-    selectThread(history.value[0]?.id || active.value)
     ready.value = true
   } catch {
     error.value = t('studio.storageFail')
