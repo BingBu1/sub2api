@@ -1,6 +1,6 @@
 <template>
   <AppLayout>
-    <div class="mx-auto max-w-5xl space-y-4">
+    <div class="mx-auto flex h-[calc(100dvh-6rem-1px)] min-h-[25rem] flex-col gap-3 md:h-[calc(100dvh-7rem-1px)] md:gap-4 lg:h-[calc(100dvh-8rem-1px)] max-w-5xl">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="inline-flex rounded-xl bg-gray-100 p-1 dark:bg-dark-800" role="group" :aria-label="t('supportTickets.columns.status')">
           <button
@@ -28,54 +28,56 @@
         {{ t('supportTickets.form.openCount', { count: summary.open_count, max: summary.max_open }) }}
       </p>
 
-      <div v-if="loading && !tickets.length" class="space-y-3" aria-busy="true">
-        <div v-for="index in 3" :key="index" class="card h-20 animate-pulse"></div>
-      </div>
-      <p v-else-if="loadError" class="card p-6 text-sm text-red-600 dark:text-red-400">{{ loadError }}</p>
-      <div v-else-if="!tickets.length" class="card" data-testid="ticket-empty">
-        <EmptyState :title="t('supportTickets.empty')" :description="t('supportTickets.emptyHint')" />
-      </div>
-      <ul v-else class="space-y-3">
-        <li v-for="ticket in tickets" :key="ticket.id">
-          <router-link
-            :to="`/support-tickets/${ticket.id}`"
-            class="card block p-4 transition hover:ring-2 hover:ring-primary-200 dark:hover:ring-primary-800"
-            data-testid="ticket-row"
-          >
-            <div class="flex items-start justify-between gap-3">
-              <div class="min-w-0">
-                <div class="flex items-center gap-2">
-                  <span
-                    v-if="ticket.user_unread"
-                    class="h-2 w-2 shrink-0 rounded-full bg-red-500"
-                    :title="t('supportTickets.unread')"
-                    data-testid="ticket-unread"
-                  ></span>
-                  <span class="truncate font-medium text-gray-900 dark:text-white">{{ ticket.title }}</span>
+      <div :key="`${status}:${page}`" class="-mx-1 min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-1 py-1">
+        <div v-if="loading && !tickets.length" class="space-y-3" aria-busy="true">
+          <div v-for="index in 3" :key="index" class="card h-20 animate-pulse"></div>
+        </div>
+        <p v-else-if="loadError" class="card p-6 text-sm text-red-600 dark:text-red-400">{{ loadError }}</p>
+        <div v-else-if="!tickets.length" class="card" data-testid="ticket-empty">
+          <EmptyState :title="t('supportTickets.empty')" :description="t('supportTickets.emptyHint')" />
+        </div>
+        <ul v-else class="space-y-3">
+          <li v-for="ticket in tickets" :key="ticket.id">
+            <router-link
+              :to="`/support-tickets/${ticket.id}`"
+              class="card block p-4 transition hover:ring-2 hover:ring-primary-200 dark:hover:ring-primary-800"
+              data-testid="ticket-row"
+            >
+              <div class="flex items-start justify-between gap-3">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2">
+                    <span
+                      v-if="ticket.user_unread"
+                      class="h-2 w-2 shrink-0 rounded-full bg-red-500"
+                      :title="t('supportTickets.unread')"
+                      data-testid="ticket-unread"
+                    ></span>
+                    <span class="truncate font-medium text-gray-900 dark:text-white">{{ ticket.title }}</span>
+                  </div>
+                  <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+                    <span>#{{ ticket.id }}</span>
+                    <span v-if="ticket.category" class="rounded-md bg-gray-100 px-1.5 py-0.5 dark:bg-dark-700">{{ categoryLabel(ticket.category) }}</span>
+                    <span>{{ t('supportTickets.messageCount', { count: ticket.message_count }) }}</span>
+                    <span>{{ formatRelativeTime(ticket.last_message_at) }}</span>
+                    <span v-if="ticket.user_unread" class="font-medium text-red-600 dark:text-red-400">{{ t('supportTickets.unread') }}</span>
+                  </div>
                 </div>
-                <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
-                  <span>#{{ ticket.id }}</span>
-                  <span v-if="ticket.category" class="rounded-md bg-gray-100 px-1.5 py-0.5 dark:bg-dark-700">{{ categoryLabel(ticket.category) }}</span>
-                  <span>{{ t('supportTickets.messageCount', { count: ticket.message_count }) }}</span>
-                  <span>{{ formatRelativeTime(ticket.last_message_at) }}</span>
-                  <span v-if="ticket.user_unread" class="font-medium text-red-600 dark:text-red-400">{{ t('supportTickets.unread') }}</span>
-                </div>
+                <TicketStatusBadge :status="ticket.status" />
               </div>
-              <TicketStatusBadge :status="ticket.status" />
-            </div>
-          </router-link>
-        </li>
-      </ul>
+            </router-link>
+          </li>
+        </ul>
 
-      <Pagination
-        v-if="total > pageSize"
-        :page="page"
-        :total="total"
-        :page-size="pageSize"
-        :show-page-size-selector="false"
-        @update:page="changePage"
-      />
-      <section class="card space-y-3 p-4 sm:p-5" aria-labelledby="new-support-conversation">
+        <Pagination
+          v-if="total > pageSize"
+          :page="page"
+          :total="total"
+          :page-size="pageSize"
+          :show-page-size-selector="false"
+          @update:page="changePage"
+        />
+      </div>
+      <section class="card max-h-[60%] shrink-0 space-y-3 overflow-y-auto p-3 sm:p-5" aria-labelledby="new-support-conversation">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <h2 id="new-support-conversation" class="font-semibold text-gray-900 dark:text-white">{{ t('supportTickets.newTicket') }}</h2>
           <label v-if="categories.length" class="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">

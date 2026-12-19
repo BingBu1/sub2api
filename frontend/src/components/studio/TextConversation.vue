@@ -1,6 +1,6 @@
 <template>
   <div
-    class="text-chat grid gap-4 lg:h-[calc(100dvh-8rem-1px)] lg:min-h-[32rem] lg:grid-cols-[17rem_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]"
+    class="text-chat mx-auto grid max-w-7xl gap-4 lg:h-[calc(100dvh-8rem-1px)] lg:min-h-[32rem] lg:grid-cols-[17rem_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]"
   >
     <aside class="chat-card flex min-h-0 min-w-0 flex-col gap-3 p-4" :aria-label="t('studio.history')">
       <div class="flex items-start justify-between gap-2">

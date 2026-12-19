@@ -1,9 +1,9 @@
 <template>
   <AppLayout>
-    <div class="mx-auto max-w-4xl space-y-4">
+    <div class="mx-auto flex h-[calc(100dvh-6rem-1px)] min-h-[25rem] flex-col gap-3 md:h-[calc(100dvh-7rem-1px)] md:gap-4 lg:h-[calc(100dvh-8rem-1px)] max-w-4xl">
       <router-link
         to="/support-tickets"
-        class="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
+        class="inline-flex self-start items-center gap-1 text-sm text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
       >
         <Icon name="arrowLeft" size="sm" />
         {{ t('supportTickets.detail.back') }}
@@ -12,7 +12,7 @@
       <div v-if="loading && !detail" class="card h-64 animate-pulse" aria-busy="true"></div>
       <p v-else-if="loadError" class="card p-6 text-sm text-red-600 dark:text-red-400" data-testid="ticket-load-error">{{ loadError }}</p>
       <template v-else-if="detail">
-        <div class="card p-5">
+        <div class="card p-3 sm:p-5">
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div class="min-w-0">
               <h2 class="break-words text-lg font-semibold text-gray-900 dark:text-white" data-testid="ticket-title">{{ detail.ticket.title }}</h2>
@@ -38,8 +38,8 @@
           </div>
         </div>
 
-        <div class="card p-5">
-          <TicketConversation :key="ticketId" :messages="detail.messages" viewer="user" />
+        <div class="card min-h-0 flex-1 p-2 sm:p-4">
+          <TicketConversation class="h-full !max-h-none" :key="ticketId" :messages="detail.messages" viewer="user" />
         </div>
 
         <div v-if="closed" class="card flex flex-wrap items-center justify-between gap-3 p-5 text-sm text-gray-600 dark:text-gray-300" data-testid="ticket-closed">
@@ -51,7 +51,7 @@
             {{ t('supportTickets.detail.reopen') }}
           </button>
         </div>
-        <div v-else class="card p-5">
+        <div v-else class="card max-h-[50%] shrink-0 overflow-y-auto p-3 sm:p-5">
           <TicketReplyBox v-model="reply" :placeholder="t('supportTickets.detail.replyPlaceholder')" :sending="busy" @submit="send" />
         </div>
         <p class="text-center text-xs text-gray-400">{{ t('supportTickets.detail.autoRefresh') }}</p>
