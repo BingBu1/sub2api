@@ -336,7 +336,10 @@ const AccountOpsIcon = { render: () => h(Icon, { name: 'userCog', size: 'sm' }) 
 const TokenGuardIcon = { render: () => h(Icon, { name: 'shieldKey', size: 'sm' }) }
 const CredentialOpsIcon = { render: () => h(Icon, { name: 'credentialOps', size: 'sm' }) }
 const PelicanTestsIcon = { render: () => h(Icon, { name: 'beaker', size: 'sm' }) }
-const SupportTicketIcon = { render: () => h(Icon, { name: 'chat' }) }
+// Same tinted chip as the Studio entries above it (styles: studio/studioNavChip.css)
+const SupportTicketIcon = {
+  render: () => h('span', { class: 'studio-nav-chip studio-nav-chip--support', 'aria-hidden': 'true' }, [h(Icon, { name: 'headset', size: 'sm', strokeWidth: 1.7 })])
+}
 const SupportTicketInboxIcon = { render: () => h(Icon, { name: 'inbox' }) }
 
 const DashboardIcon = {

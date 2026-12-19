@@ -1,0 +1,39 @@
+/* Tinted icon chips for the Studio + support entries in the user sidebar.
+   Two-class selectors so they win over the h-5/w-5 utility classes that the
+   sidebar passes to item icons. */
+.sidebar-link .studio-nav-chip {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  margin: -0.25rem 0;
+  border-radius: 0.5rem;
+  color: var(--chip-fg);
+  background: var(--chip-bg);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.studio-nav-chip--chat { --chip-c: #315ed0; --chip-fg: #315ed0; --chip-bg: #eef2fc; }
+.studio-nav-chip--image { --chip-c: #0e8a86; --chip-fg: #0e8a86; --chip-bg: #e6f4f3; }
+.studio-nav-chip--video { --chip-c: #c25e1a; --chip-fg: #c25e1a; --chip-bg: #fbefe5; }
+.studio-nav-chip--canvas { --chip-c: #6b4fc0; --chip-fg: #6b4fc0; --chip-bg: #f0ecfa; }
+.studio-nav-chip--support { --chip-c: #1e8a57; --chip-fg: #1e8a57; --chip-bg: #e7f4ec; }
+.sidebar-link-active .studio-nav-chip {
+  --chip-fg: #fff;
+  --chip-bg: var(--chip-c);
+}
+.studio-nav-chip:is(.dark *) {
+  --chip-fg: color-mix(in srgb, var(--chip-c) 55%, #fff);
+  --chip-bg: color-mix(in srgb, var(--chip-c) 22%, transparent);
+}
+.sidebar-link-active .studio-nav-chip:is(.dark *) {
+  --chip-fg: #fff;
+  --chip-bg: var(--chip-c);
+}
+
+/* Only center the five chip links; other sidebar entries keep their padding. */
+.sidebar-link.sidebar-link-collapsed:has(> .studio-nav-chip) {
+  justify-content: center;
+  padding-inline: 0;
+  gap: 0;
+}

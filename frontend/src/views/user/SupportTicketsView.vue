@@ -1,28 +1,6 @@
 <template>
   <AppLayout>
     <div class="mx-auto max-w-5xl space-y-4">
-      <section class="card space-y-3 p-4 sm:p-5" aria-labelledby="new-support-conversation">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <h2 id="new-support-conversation" class="font-semibold text-gray-900 dark:text-white">{{ t('supportTickets.newTicket') }}</h2>
-          <label v-if="categories.length" class="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
-            {{ t('supportTickets.form.category') }}
-            <select v-model="category" class="input w-auto" :disabled="sending" data-testid="ticket-start-category">
-              <option v-for="name in categories" :key="name" :value="name">{{ categoryLabel(name) }}</option>
-            </select>
-          </label>
-        </div>
-        <p v-if="summary?.notice" class="whitespace-pre-line text-sm text-gray-600 dark:text-gray-300">{{ summary.notice }}</p>
-        <p v-if="limitReached" class="text-sm text-amber-700 dark:text-amber-400" role="status">
-          {{ t('supportTickets.form.openLimitReached', { max: summary?.max_open }) }}
-        </p>
-        <TicketReplyBox
-          v-model="draft"
-          :placeholder="t('supportTickets.form.firstMessagePlaceholder')"
-          :sending="sending"
-          :send-disabled="!summary || limitReached"
-          @submit="startConversation"
-        />
-      </section>
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="inline-flex rounded-xl bg-gray-100 p-1 dark:bg-dark-800" role="group" :aria-label="t('supportTickets.columns.status')">
           <button
@@ -97,6 +75,28 @@
         :show-page-size-selector="false"
         @update:page="changePage"
       />
+      <section class="card space-y-3 p-4 sm:p-5" aria-labelledby="new-support-conversation">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="new-support-conversation" class="font-semibold text-gray-900 dark:text-white">{{ t('supportTickets.newTicket') }}</h2>
+          <label v-if="categories.length" class="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
+            {{ t('supportTickets.form.category') }}
+            <select v-model="category" class="input w-auto" :disabled="sending" data-testid="ticket-start-category">
+              <option v-for="name in categories" :key="name" :value="name">{{ categoryLabel(name) }}</option>
+            </select>
+          </label>
+        </div>
+        <p v-if="summary?.notice" class="whitespace-pre-line text-sm text-gray-600 dark:text-gray-300">{{ summary.notice }}</p>
+        <p v-if="limitReached" class="text-sm text-amber-700 dark:text-amber-400" role="status">
+          {{ t('supportTickets.form.openLimitReached', { max: summary?.max_open }) }}
+        </p>
+        <TicketReplyBox
+          v-model="draft"
+          :placeholder="t('supportTickets.form.firstMessagePlaceholder')"
+          :sending="sending"
+          :send-disabled="!summary || limitReached"
+          @submit="startConversation"
+        />
+      </section>
     </div>
   </AppLayout>
 </template>
