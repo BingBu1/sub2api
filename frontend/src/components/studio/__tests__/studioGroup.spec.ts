@@ -26,7 +26,7 @@ const global = {
 beforeEach(() => {
   vi.resetAllMocks()
   getAvailable.mockResolvedValue([group])
-  plaza.mockResolvedValue({ groups: [] })
+  plaza.mockResolvedValue({ groups: [{ id: 7, models: [{ name: 'gpt-image-2' }] }] })
   list.mockResolvedValue({ items: [], pages: 1 })
   create.mockResolvedValue(key)
   listModels.mockResolvedValue(['seedance-2'])
@@ -60,9 +60,33 @@ it('uses the user group list and excludes media-only and disabled groups from ch
   getAvailable.mockResolvedValue([group, { ...group, id: 8 }, { ...group, id: 9, status: 'inactive' },
     { ...group, id: 10, subscription_type: 'subscription', allow_image_generation: false }])
   plaza.mockResolvedValue({ groups: [{ id: 7, models: [{ name: 'seedream-5-0-pro' }] },
-    { id: 8, models: [{ name: 'seedance-2' }] }] })
+    { id: 8, models: [{ name: 'seedance-2' }] }, { id: 10, models: [{ name: 'gpt-chat' }] }] })
   expect((await studioGroups('chat')).map(g => g.id)).toEqual([10])
   expect((await studioGroups('image')).map(g => g.id)).toEqual([7])
+})
+
+it('hides groups that lose all listed models and shows them again when service resumes', async () => {
+  getAvailable.mockResolvedValue([group, { ...group, id: 8 }, { ...group, id: 9 }])
+  const models = [{ name: 'gpt-image-2' }]
+  const groups = [{ id: 8, models: [] as typeof models }, { id: 9, models }, { id: 12, models }]
+  plaza.mockResolvedValue({ groups })
+  expect((await studioGroups('image')).map(g => g.id)).toEqual([9])
+  groups.push({ id: 7, models })
+  expect((await studioGroups('image')).map(g => g.id)).toEqual([7, 9])
+  expect(create).not.toHaveBeenCalled()
+})
+
+it('offers a retry instead of selecting unverified groups on a catalog error', async () => {
+  plaza.mockRejectedValueOnce(new Error('catalog unavailable'))
+  const wrapper = mount(StudioGroupPicker, { props: { owner: 1, mode: 'image', disabled: false }, global })
+  await flushPromises()
+  expect(wrapper.get('select').element.disabled).toBe(true)
+  expect(wrapper.find('[role=alert] a').exists()).toBe(false)
+  await wrapper.get('button').trigger('click')
+  await flushPromises()
+  expect(wrapper.get('select').text()).toContain('Studio')
+  expect(create).not.toHaveBeenCalled()
+  wrapper.unmount()
 })
 
 it('shows the original creation error and a manual link, then permits retry', async () => {

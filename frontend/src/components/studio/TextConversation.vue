@@ -46,8 +46,7 @@
         </li>
         <li v-if="!history.length" class="px-1 text-sm text-gray-500">{{ t('studio.noChats') }}</li>
       </ul>
-      <div class="mt-auto space-y-2 border-t border-gray-100 pt-3 dark:border-dark-700">
-        <ChatSupport />
+      <div class="mt-auto border-t border-gray-100 pt-3 dark:border-dark-700">
         <p class="text-xs text-gray-500">{{ t('studio.device') }}</p>
       </div>
     </aside>
@@ -61,7 +60,7 @@
           </h1>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <span v-if="selected" class="chat-pill" :title="t('studio.billingGroupLabel')">{{ selected.group?.name }}</span>
+          <span v-if="selected" class="chat-pill" :title="t('studio.modelGroupLabel')">{{ selected.group?.name }}</span>
           <span v-if="model.trim()" class="chat-pill" :title="t('studio.model')">{{ model }}</span>
         </div>
       </header>
@@ -122,29 +121,21 @@
           <label class="chat-field chat-field-wide">
             <span>{{ t('studio.model') }}</span>
             <select
-              v-if="!manual"
               v-model="model"
               class="input"
               :disabled="busy || fetchingModels || !models.length"
             >
               <option v-if="!models.length" value="">
-                {{ t(fetchingModels ? 'studio.loading' : 'studio.modelHint') }}
+                {{ t(fetchingModels ? 'studio.loading' : selected ? 'studio.noChatModel' : 'studio.chooseChatModel') }}
               </option>
               <option v-for="id in models" :key="id" :value="id">{{ id }}</option>
             </select>
-            <input v-else v-model="model" class="input" :disabled="busy" :placeholder="t('studio.modelHint')" />
           </label>
-          <button
-            v-if="selected && !fetchingModels && models.length"
-            type="button"
-            class="pb-2 text-xs text-primary-600 underline dark:text-primary-400"
-            :disabled="busy"
-            @click="toggleModelEntry"
-          >
-            {{ t(manual ? 'studio.modelList' : 'studio.manualModel') }}
-          </button>
         </div>
-        <p v-if="modelWarning" class="text-sm text-gray-500">{{ t('studio.modelListError') }}</p>
+        <p v-if="modelWarning" role="status" class="text-sm text-gray-500">
+          {{ t('studio.chatModelError') }}
+          <button type="button" class="underline" @click="modelRefresh++">{{ t('studio.tryAgain') }}</button>
+        </p>
         <textarea
           v-model="draft"
           required
@@ -186,7 +177,6 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
-import ChatSupport from './ChatSupport.vue'
 import StudioGroupPicker from './StudioGroupPicker.vue'
 import { studioModelMatches } from './studioGroup'
 import type { ApiKey } from '@/types'
@@ -205,7 +195,7 @@ const selected = ref<ApiKey>(),
   model = ref(''),
   models = ref<string[]>([]),
   modelWarning = ref(false),
-  manual = ref(false),
+  modelRefresh = ref(0),
   fetchingModels = ref(false)
 const visible = computed(() => records.value.filter((r) => r.thread === active.value))
 const history = computed(() => {
@@ -257,30 +247,21 @@ async function deleteThread() {
     deleting.value = ''
   }
 }
-function toggleModelEntry() {
-  manual.value = !manual.value
-  if (!manual.value && !models.value.includes(model.value)) model.value = models.value[0] || ''
-}
-watch(selected, async (k, _, cleanup) => {
+watch([selected, modelRefresh], async ([k], _, cleanup) => {
   const req = new AbortController()
   cleanup(() => req.abort())
   model.value = ''
   models.value = []
   modelWarning.value = false
-  manual.value = false
   fetchingModels.value = !!k
   if (!k) return
   try {
     const ids = await listModels(k.key, req.signal)
     if (req.signal.aborted) return
     models.value = ids.filter((id) => studioModelMatches(id, 'chat'))
-    manual.value = !models.value.length
     model.value = models.value[0] || ''
   } catch {
-    if (!req.signal.aborted) {
-      modelWarning.value = true
-      manual.value = true
-    }
+    if (!req.signal.aborted) modelWarning.value = true
   } finally {
     if (!req.signal.aborted) fetchingModels.value = false
   }
@@ -446,13 +427,13 @@ async function send() {
 }
 @media (min-width: 640px) {
   .chat-field {
-    width: 13rem;
+    width: 16rem;
   }
   .chat-field-wide {
-    width: 17rem;
+    width: 19rem;
   }
 }
-.chat-field .input {
+.chat-field :deep(.input) {
   padding-top: 0.375rem;
   padding-bottom: 0.375rem;
   font-size: 0.8125rem;

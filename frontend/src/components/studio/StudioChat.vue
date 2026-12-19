@@ -10,26 +10,12 @@
         @paste="pasteFiles"
       >
         <header class="studio-panel-head">
-          <h2>
-            {{ t('studio.settings') }}
-            <span v-if="batch" class="studio-batch-tag">{{ t('studio.batchTag') }}</span>
-          </h2>
-          <span class="studio-engine" :title="model || undefined">{{
-            mode === 'image'
-              ? geminiImage
-                ? 'Nano Banana'
-                : seedreamImage
-                  ? 'Seedream'
-                  : gptImage
-                    ? 'GPT Image'
-                    : /grok/i.test(model)
-                      ? 'Grok Imagine'
-                      : model || '—'
-              : seedance
-                ? 'Seedance'
-                : grok
-                  ? 'Grok Video'
-                  : model || '—'
+          <h2>{{ t('studio.settings') }}</h2>
+          <span v-if="mode === 'image'" class="studio-mode">
+            {{ t(batch ? 'studio.batchImage' : 'studio.singleMode') }}
+          </span>
+          <span v-else class="studio-engine" :title="model || undefined">{{
+            seedance ? 'Seedance' : grok ? 'Grok Video' : model || '—'
           }}</span>
         </header>
 
@@ -1079,13 +1065,11 @@ async function preview(turn: Turn) {
   font-weight: 700;
   color: var(--ink);
 }
-.studio-batch-tag {
-  margin-left: 0.375rem;
-  padding: 0.0625rem 0.5rem;
+.studio-mode {
+  padding: 0.1875rem 0.625rem;
   border-radius: 9999px;
-  font-size: 0.6875rem;
-  font-weight: 700;
-  vertical-align: 0.125rem;
+  font-size: 0.75rem;
+  font-weight: 600;
   @apply bg-primary-50 text-primary-700 dark:bg-primary-900/40 dark:text-primary-300;
 }
 .studio-count.is-over {
