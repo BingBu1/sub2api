@@ -1,42 +1,7 @@
 <template>
   <section class="studio-workspace">
-    <!-- 左侧：生成设置（UU API 风格） -->
-    <aside class="studio-settings" :aria-label="t('studio.group')">
-      <header class="studio-settings-head">
-        <h1 class="text-base font-semibold">{{ t(`studio.${mode}`) }}</h1>
-        <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="newThread">
-          ＋ {{ t('studio.newChat') }}
-        </button>
-      </header>
-
-      <!-- 对话记录 -->
-      <div class="studio-thread">
-        <h2 class="text-xs font-semibold text-gray-500">{{ t('studio.history') }}</h2>
-        <select
-          v-if="mode === 'video'"
-          v-model="thread"
-          class="input mt-1 w-full"
-          :aria-label="t('studio.thread')"
-          :disabled="busy"
-        >
-          <option v-for="id in threads" :key="id" :value="id">{{ threadTitle(id) }}</option>
-        </select>
-        <ul v-else class="mt-1 max-h-24 space-y-1 overflow-y-auto">
-          <li v-for="id in threads" :key="id" class="min-w-0">
-            <button
-              type="button"
-              class="w-full truncate rounded-lg px-2 py-1.5 text-left text-sm"
-              :class="id === thread ? 'bg-primary-50 font-semibold dark:bg-primary-900/30' : 'hover:bg-gray-100 dark:hover:bg-dark-800'"
-              :aria-current="id === thread ? 'true' : undefined"
-              :disabled="busy"
-              @click="thread = id"
-            >
-              {{ threadTitle(id) }}
-            </button>
-          </li>
-        </ul>
-      </div>
-
+    <!-- 左侧：生成设置 -->
+    <aside class="studio-panel studio-settings" :aria-label="t('studio.settings')">
       <form
         class="studio-form"
         @submit.prevent="send"
@@ -44,171 +9,210 @@
         @drop.prevent="attachFiles($event.dataTransfer?.files)"
         @paste="pasteFiles"
       >
+        <header class="studio-panel-head">
+          <h2>{{ t('studio.settings') }}</h2>
+          <span class="studio-engine" :title="model || undefined">{{
+            mode === 'image'
+              ? geminiImage
+                ? 'Nano Banana'
+                : seedreamImage
+                  ? 'Seedream'
+                  : gptImage
+                    ? 'GPT Image'
+                    : /grok/i.test(model)
+                      ? 'Grok Imagine'
+                      : model || '—'
+              : seedance
+                ? 'Seedance'
+                : grok
+                  ? 'Grok Video'
+                  : model || '—'
+          }}</span>
+        </header>
+
         <!-- 计费密钥 -->
         <label class="studio-field">
-          <span>{{ t(mode === 'video' ? 'studio.videoKey' : 'studio.key') }}</span>
-          <select v-model="keyId" class="input w-full" :disabled="busy || loading">
+          <span class="studio-label">{{ t(mode === 'video' ? 'studio.videoKey' : 'studio.key') }}</span>
+          <select v-model="keyId" class="input" :disabled="busy || loading">
             <option v-for="k in keys" :key="k.id" :value="k.id">
               {{ mode === 'video' && k.group?.name && k.group.name !== k.name ? `${k.group.name} · ${k.name}` : k.name }}
             </option>
           </select>
         </label>
+        <p v-if="!loading && !keys.length" class="studio-note">
+          {{ t('studio.noKey') }}
+          <RouterLink class="studio-link" to="/keys">{{ t('studio.manageKeys') }}</RouterLink>
+        </p>
 
         <!-- 模型 -->
         <label class="studio-field">
-          <span>{{ t('studio.model') }}</span>
-          <select v-if="!manualModel" v-model="model" class="input w-full" :disabled="busy || fetchingModels">
+          <span class="studio-label">{{ t('studio.model') }}</span>
+          <select v-if="!manualModel" v-model="model" class="input" :disabled="busy || fetchingModels">
             <option v-if="!models.length" value="">{{ t(fetchingModels ? 'studio.loading' : 'studio.modelHint') }}</option>
             <option v-for="id in models" :key="id" :value="id">{{ id }}</option>
           </select>
-          <input v-else v-model="model" class="input w-full" :disabled="busy" :placeholder="t('studio.modelHint')" />
+          <input v-else v-model="model" class="input" :disabled="busy" :placeholder="t('studio.modelHint')" />
         </label>
-
-        <div v-if="!loading && !keys.length" class="text-xs text-gray-500">
-          {{ t('studio.noKey') }} <RouterLink class="text-primary-600 underline" to="/keys">{{ t('studio.manageKeys') }}</RouterLink>
-        </div>
-        <p v-else-if="modelWarning" role="status" class="text-xs text-gray-500">{{ t('studio.modelListError') }}</p>
-        <div v-if="key" class="flex flex-wrap gap-3 text-xs text-primary-600 dark:text-primary-400">
-          <button v-if="models.length" type="button" class="underline" :disabled="busy" @click="toggleModel">
+        <p v-if="modelWarning && keys.length" role="status" class="studio-note">{{ t('studio.modelListError') }}</p>
+        <div v-if="key" class="studio-inline-links">
+          <button v-if="models.length" type="button" class="studio-link" :disabled="busy" @click="toggleModel">
             {{ t(manualModel ? 'studio.modelList' : 'studio.manualModel') }}
           </button>
-          <button type="button" class="underline" :disabled="busy || fetchingModels" @click="modelRefresh++">
+          <button type="button" class="studio-link" :disabled="busy || fetchingModels" @click="modelRefresh++">
             {{ t('studio.refreshModels') }}
           </button>
         </div>
 
-        <!-- 视频参数 -->
-        <template v-if="mode === 'video' && videoControls">
-          <div class="studio-grid-3">
-            <label class="studio-field">{{ t('studio.resolution') }}
-              <select v-model="resolution" class="input mt-1 w-full" :disabled="busy">
-                <option v-for="value in resolutions" :key="value">{{ value }}</option>
-              </select>
-            </label>
-            <label class="studio-field">{{ t('studio.duration') }}
-              <select v-model.number="duration" class="input mt-1 w-full" :disabled="busy">
-                <option v-for="value in durations" :key="value" :value="value">{{ t('studio.seconds', { value }) }}</option>
-              </select>
-            </label>
-            <label class="studio-field">{{ t('studio.aspectRatio') }}
-              <select v-model="ratio" class="input mt-1 w-full" :disabled="busy">
-                <option v-for="value in ratios" :key="value">{{ value }}</option>
-              </select>
-            </label>
-          </div>
+        <!-- 参数 -->
+        <fieldset class="studio-params">
+          <legend class="studio-label">{{ t('studio.params') }}</legend>
 
-          <div class="flex flex-wrap gap-2">
-            <button
-              v-for="kind in videoModes"
-              :key="kind"
-              type="button"
-              class="btn btn-sm"
-              :class="videoMode === kind ? 'btn-primary' : 'btn-secondary'"
-              :aria-pressed="videoMode === kind"
-              :disabled="busy"
-              @click="videoMode = kind"
-            >
-              {{ t(`studio.${kind}`) }}
-            </button>
-          </div>
+          <template v-if="mode === 'video'">
+            <template v-if="videoControls || !model.trim()">
+              <div class="studio-grid-3">
+                <label class="studio-field">
+                  <span class="studio-sublabel">{{ t('studio.resolution') }}</span>
+                  <select v-model="resolution" class="input" :disabled="busy">
+                    <option v-for="value in resolutions" :key="value">{{ value }}</option>
+                  </select>
+                </label>
+                <label class="studio-field">
+                  <span class="studio-sublabel">{{ t('studio.duration') }}</span>
+                  <select v-model.number="duration" class="input" :disabled="busy">
+                    <option v-for="value in durations" :key="value" :value="value">{{ t('studio.seconds', { value }) }}</option>
+                  </select>
+                </label>
+                <label class="studio-field">
+                  <span class="studio-sublabel">{{ t('studio.aspectRatio') }}</span>
+                  <select v-model="ratio" class="input" :disabled="busy">
+                    <option v-for="value in ratios" :key="value">{{ value }}</option>
+                  </select>
+                </label>
+              </div>
+              <div v-if="videoControls" class="studio-segmented" role="group" :aria-label="t('studio.params')">
+                <button
+                  v-for="kind in videoModes"
+                  :key="kind"
+                  type="button"
+                  :class="{ 'is-active': videoMode === kind }"
+                  :aria-pressed="videoMode === kind"
+                  :disabled="busy"
+                  @click="videoMode = kind"
+                >
+                  {{ t(`studio.${kind}`) }}
+                </button>
+              </div>
+              <p v-else class="studio-hint">{{ t('studio.paramsPreset') }}</p>
+              <div v-if="seedance && videoMode === 'videoReference'" class="grid gap-2">
+                <label class="studio-field">
+                  <span class="studio-sublabel">{{ t('studio.referenceVideoURL') }}</span>
+                  <input v-model.trim="videoURL" class="input" type="url" placeholder="https://…" required :disabled="busy" />
+                </label>
+                <label v-if="discount" class="studio-field">
+                  <span class="studio-sublabel">{{ t('studio.referenceSeconds') }}</span>
+                  <input v-model.number="referenceSeconds" class="input" type="number" min="0.01" max="3600" step="any" required :disabled="busy" />
+                </label>
+              </div>
+            </template>
+            <p v-else class="studio-hint">{{ t('studio.paramsDefault') }}</p>
+          </template>
 
-          <div v-if="seedance && videoMode === 'videoReference'" class="grid gap-2">
-            <label class="studio-field">{{ t('studio.referenceVideoURL') }}
-              <input v-model.trim="videoURL" class="input mt-1 w-full" type="url" placeholder="https://…" required :disabled="busy" />
-            </label>
-            <label v-if="discount" class="studio-field">{{ t('studio.referenceSeconds') }}
-              <input v-model.number="referenceSeconds" class="input mt-1 w-full" type="number" min="0.01" max="3600" step="any" required :disabled="busy" />
-            </label>
-          </div>
-        </template>
-
-        <!-- 图片参数 -->
-        <template v-if="mode === 'image' && geminiImage">
-          <div class="studio-grid-2">
-            <label class="studio-field">{{ t('studio.resolution') }}
-              <select v-model="geminiSize" class="input mt-1 w-full" :disabled="busy">
-                <option value="">{{ t('studio.automatic') }}</option>
-                <option v-for="size in ['1K', '2K', '4K']" :key="size">{{ size }}</option>
-              </select>
-            </label>
-            <label class="studio-field">{{ t('studio.aspectRatio') }}
-              <select v-model="geminiRatio" class="input mt-1 w-full" :disabled="busy">
-                <option value="">{{ t('studio.automatic') }}</option>
-                <option v-for="value in ['1:1', '16:9', '9:16', '4:3', '3:4']" :key="value">{{ value }}</option>
-              </select>
-            </label>
-          </div>
-        </template>
-
-        <template v-else-if="seedreamImage">
-          <div class="studio-grid-3">
-            <label class="studio-field">{{ t('studio.aspectRatio') }}
-              <select v-model="seedreamRatio" class="input mt-1 w-full" :disabled="busy">
-                <option v-for="value in ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9']" :key="value">{{ value }}</option>
-              </select>
-            </label>
-            <label class="studio-field">{{ t('studio.resolution') }}
-              <select v-model="seedreamResolution" class="input mt-1 w-full" :disabled="busy">
-                <option>1K</option><option>2K</option>
-              </select>
-            </label>
-            <label class="studio-field">{{ t('studio.imageCount') }}
-              <select v-model.number="seedreamCount" class="input mt-1 w-full" :disabled="busy">
-                <option v-for="n in 4" :key="n" :value="n">{{ n }}</option>
-              </select>
-            </label>
-          </div>
-        </template>
-
-        <template v-else-if="mode === 'image' && imageControls">
-          <div class="studio-grid-2">
-            <label class="studio-field">{{ t('studio.imageSize') }}
-              <select v-model="imageSize" class="input mt-1 w-full" :disabled="busy">
-                <option value="">{{ t('studio.automatic') }}</option>
-                <option value="1024x1024">1:1 (1024×1024)</option>
-                <option value="1536x1024">3:2 (1536×1024)</option>
-                <option value="1024x1536">2:3 (1024×1536)</option>
-              </select>
-            </label>
-            <label v-if="gptImage" class="studio-field">{{ t('studio.quality') }}
-              <select v-model="imageQuality" class="input mt-1 w-full" :disabled="busy">
-                <option value="">{{ t('studio.automatic') }}</option>
-                <option value="low">{{ t('studio.low') }}</option>
-                <option value="medium">{{ t('studio.medium') }}</option>
-                <option value="high">{{ t('studio.high') }}</option>
-              </select>
-            </label>
-            <label class="studio-field">{{ t('studio.imageCount') }}
-              <select v-model.number="imageCount" class="input mt-1 w-full" :disabled="busy">
-                <option v-for="n in 3" :key="n" :value="n">{{ n }}</option>
-              </select>
-            </label>
-          </div>
-        </template>
+          <template v-else>
+            <div v-if="geminiImage" class="studio-grid-2">
+              <label class="studio-field">
+                <span class="studio-sublabel">{{ t('studio.resolution') }}</span>
+                <select v-model="geminiSize" class="input" :disabled="busy">
+                  <option value="">{{ t('studio.automatic') }}</option>
+                  <option v-for="size in ['1K', '2K', '4K']" :key="size">{{ size }}</option>
+                </select>
+              </label>
+              <label class="studio-field">
+                <span class="studio-sublabel">{{ t('studio.aspectRatio') }}</span>
+                <select v-model="geminiRatio" class="input" :disabled="busy">
+                  <option value="">{{ t('studio.automatic') }}</option>
+                  <option v-for="value in ['1:1', '16:9', '9:16', '4:3', '3:4']" :key="value">{{ value }}</option>
+                </select>
+              </label>
+            </div>
+            <div v-else-if="seedreamImage" class="studio-grid-3">
+              <label class="studio-field">
+                <span class="studio-sublabel">{{ t('studio.aspectRatio') }}</span>
+                <select v-model="seedreamRatio" class="input" :disabled="busy">
+                  <option v-for="value in ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9']" :key="value">{{ value }}</option>
+                </select>
+              </label>
+              <label class="studio-field">
+                <span class="studio-sublabel">{{ t('studio.resolution') }}</span>
+                <select v-model="seedreamResolution" class="input" :disabled="busy">
+                  <option>1K</option><option>2K</option>
+                </select>
+              </label>
+              <label class="studio-field">
+                <span class="studio-sublabel">{{ t('studio.imageCount') }}</span>
+                <select v-model.number="seedreamCount" class="input" :disabled="busy">
+                  <option v-for="n in 4" :key="n" :value="n">{{ n }}</option>
+                </select>
+              </label>
+            </div>
+            <template v-else-if="imageControls || !model.trim()">
+              <div class="studio-grid-3">
+                <label class="studio-field">
+                  <span class="studio-sublabel">{{ t('studio.imageSize') }}</span>
+                  <select v-model="imageSize" class="input" :disabled="busy">
+                    <option value="">{{ t('studio.automatic') }}</option>
+                    <option value="1024x1024">1:1</option>
+                    <option value="1536x1024">3:2</option>
+                    <option value="1024x1536">2:3</option>
+                  </select>
+                </label>
+                <label v-if="gptImage || !model.trim()" class="studio-field">
+                  <span class="studio-sublabel">{{ t('studio.quality') }}</span>
+                  <select v-model="imageQuality" class="input" :disabled="busy">
+                    <option value="">{{ t('studio.automatic') }}</option>
+                    <option value="low">{{ t('studio.low') }}</option>
+                    <option value="medium">{{ t('studio.medium') }}</option>
+                    <option value="high">{{ t('studio.high') }}</option>
+                  </select>
+                </label>
+                <label class="studio-field">
+                  <span class="studio-sublabel">{{ t('studio.imageCount') }}</span>
+                  <select v-model.number="imageCount" class="input" :disabled="busy">
+                    <option v-for="n in 3" :key="n" :value="n">{{ n }}</option>
+                  </select>
+                </label>
+              </div>
+              <p v-if="!model.trim()" class="studio-hint">{{ t('studio.paramsPreset') }}</p>
+            </template>
+            <p v-else class="studio-hint">{{ t('studio.paramsDefault') }}</p>
+          </template>
+        </fieldset>
 
         <!-- 参考图 -->
-        <div v-if="supportsReferences" class="studio-refs">
-          <div class="flex flex-wrap items-center gap-2 text-xs">
-            <button
-              type="button"
-              class="btn btn-secondary btn-sm"
-              :disabled="busy || attaching || (showReferences && references.length >= referenceLimit)"
-              @click="picker?.click()"
-            >
-              ＋ {{ t(mode === 'image' ? 'studio.addImages' : 'studio.addFirstFrame') }}
-            </button>
-            <input ref="picker" type="file" hidden :multiple="mode === 'image'" :accept="referenceFileTypes" @change="selectFiles" />
-            <span class="text-gray-500">
-              <template v-if="showReferences">{{ references.length }}/{{ referenceLimit }} · </template>{{ t('studio.imageDropHint') }}
+        <div v-if="supportsReferences" class="studio-field">
+          <span class="studio-label studio-label-row">
+            {{ t('studio.referenceImage') }}
+            <span v-if="showReferences" class="studio-count">{{ references.length }} / {{ referenceLimit }}</span>
+          </span>
+          <button
+            type="button"
+            class="studio-drop"
+            :disabled="busy || attaching || (showReferences && references.length >= referenceLimit)"
+            @click="picker?.click()"
+          >
+            <span class="studio-drop-icon" aria-hidden="true">＋</span>
+            <span class="min-w-0 text-left">
+              <strong>{{ t(mode === 'image' ? 'studio.addImages' : 'studio.addFirstFrame') }}</strong>
+              <small>{{ t('studio.imageDropHint') }}</small>
             </span>
-          </div>
-          <div v-if="showReferences && references.length" class="mt-2 flex flex-wrap gap-2">
-            <div v-for="(image, index) in references" :key="index" class="relative">
-              <img :src="image" :alt="t('studio.referenceImage')" class="h-10 w-10 rounded object-cover" />
-              <button v-if="seedreamImage" type="button" class="block text-xs text-primary-600" :disabled="busy" @click="mentionReference(index)">@{{ t('studio.referenceImage') }}{{ index + 1 }}</button>
+          </button>
+          <input ref="picker" type="file" hidden :multiple="mode === 'image'" :accept="referenceFileTypes" @change="selectFiles" />
+          <div v-if="showReferences && references.length" class="studio-thumbs">
+            <div v-for="(image, index) in references" :key="index" class="studio-thumb">
+              <img :src="image" :alt="t('studio.referenceImage')" />
+              <button v-if="seedreamImage" type="button" class="studio-link text-[11px]" :disabled="busy" @click="mentionReference(index)">@{{ t('studio.referenceImage') }}{{ index + 1 }}</button>
               <button
                 type="button"
-                class="absolute -right-1 -top-1 rounded-full bg-gray-900 px-1 text-white"
+                class="studio-thumb-remove"
                 :aria-label="t('studio.clearRef')"
                 :disabled="busy || attaching"
                 @click="references.splice(index, 1)"
@@ -217,23 +221,27 @@
           </div>
         </div>
 
-        <label v-if="mode === 'image' && reusableImage && !references.length" class="flex items-center gap-1 text-xs">
-          <input v-model="withContext" type="checkbox" :disabled="busy" /> {{ t('studio.usePrevious') }}
+        <label v-if="mode === 'image' && reusableImage && !references.length" class="studio-option">
+          <input v-model="withContext" type="checkbox" :disabled="busy" />
+          <span>{{ t('studio.usePrevious') }}</span>
         </label>
-
-        <label v-if="mode === 'video' && visible.length" class="flex items-center gap-1 text-xs">
-          <input v-model="withContext" type="checkbox" :disabled="busy" /> {{ t('studio.continueVideo') }}
+        <label v-if="mode === 'video' && visible.length" class="studio-option">
+          <input v-model="withContext" type="checkbox" :disabled="busy" />
+          <span>{{ t('studio.continueVideo') }}</span>
         </label>
 
         <!-- 提示词 -->
         <label class="studio-field">
-          <span>{{ t('studio.prompt') }}</span>
+          <span class="studio-label studio-label-row">
+            {{ t('studio.prompt') }}
+            <span class="studio-count">{{ prompt.length }} / 12000</span>
+          </span>
           <textarea
             v-model="prompt"
             required
             maxlength="12000"
             rows="5"
-            class="input mt-1 w-full"
+            class="input studio-prompt"
             :aria-label="t('studio.prompt')"
             :placeholder="t(mode === 'image' ? 'studio.emptyImage' : 'studio.emptyVideo')"
             :disabled="busy || loading"
@@ -247,78 +255,117 @@
           </button>
         </div>
 
-        <p v-if="error || invalidSeedreamReference" role="alert" class="break-words text-sm text-red-600 dark:text-red-400">
+        <p v-if="error || invalidSeedreamReference" role="alert" class="studio-error">
           {{ error || t('studio.seedreamReferenceFormat') }}
         </p>
 
-        <button type="submit" class="btn btn-primary w-full" :disabled="!canSend">
+        <button type="submit" class="studio-submit" :disabled="!canSend">
           {{ t(busy ? 'studio.sending' : mode === 'video' ? 'studio.generateVideo' : 'studio.send') }}
         </button>
 
-        <p class="text-xs text-gray-500">
-          {{ t('studio.billing') }}{{ mode === 'video' && discount ? ' ' + t('studio.estimatedVideo') : '' }}
-        </p>
+        <section class="studio-billing" :aria-label="t('studio.billingTitle')">
+          <h3>{{ t('studio.billingTitle') }}</h3>
+          <p>{{ t('studio.billing') }}{{ mode === 'video' && discount ? ' ' + t('studio.estimatedVideo') : '' }}</p>
+          <div class="studio-chips">
+            <span>{{ t('studio.billingGroup') }}</span>
+            <span>{{ t('studio.billingLocal') }}</span>
+          </div>
+        </section>
       </form>
     </aside>
 
     <!-- 右侧：结果预览 -->
-    <div class="studio-main">
-      <header class="studio-main-head">
-        <h2 class="text-sm font-semibold">{{ t(mode === 'image' ? 'studio.imageResult' : 'studio.video') }}</h2>
-        <button
-          v-if="failedTurns.length"
-          type="button"
-          class="btn btn-secondary btn-sm"
-          :disabled="busy || removingFailed || failedTurns.some((turn) => checking.has(turn.id))"
-          @click="requestFailedRemoval(failedTurns)"
-        >
-          {{ t('studio.clearFailed') }}
-        </button>
+    <div class="studio-panel studio-stage">
+      <header class="studio-stage-head">
+        <p class="studio-status" role="status">
+          <span
+            class="studio-status-dot"
+            :class="{ 'is-busy': busy || visible.some((turn) => turn.status === 'pending' || turn.status === 'sending') }"
+            aria-hidden="true"
+          ></span>
+          {{
+            busy || visible.some((turn) => turn.status === 'pending' || turn.status === 'sending')
+              ? t('studio.generatingNow')
+              : visible.length
+                ? t('studio.turnCount', { count: visible.length })
+                : t('studio.waiting')
+          }}
+        </p>
+        <div class="studio-stage-tools">
+          <select v-model="thread" class="input studio-thread-select" :aria-label="t('studio.thread')" :disabled="busy">
+            <option v-for="id in threads" :key="id" :value="id">{{ threadTitle(id) }}</option>
+          </select>
+          <button type="button" class="studio-tool" :disabled="busy" @click="newThread">＋ {{ t('studio.newChat') }}</button>
+          <button
+            v-if="failedTurns.length"
+            type="button"
+            class="studio-tool"
+            :disabled="busy || removingFailed || failedTurns.some((turn) => checking.has(turn.id))"
+            @click="requestFailedRemoval(failedTurns)"
+          >
+            {{ t('studio.clearFailed') }}
+          </button>
+        </div>
       </header>
 
       <div ref="transcript" class="studio-transcript" @scroll="trackScroll">
-        <div v-if="!visible.length" class="mx-auto grid h-full min-h-48 w-full max-w-3xl content-center justify-items-start gap-3 py-6">
-          <span class="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-50 text-xl text-primary-600 dark:bg-primary-900/30" aria-hidden="true">{{ mode === 'image' ? '◇' : '▷' }}</span>
-          <h2 class="text-2xl font-semibold sm:text-3xl">{{ t(mode === 'image' ? 'studio.imageWelcome' : 'studio.videoWelcome') }}</h2>
-          <p class="max-w-xl text-sm leading-relaxed text-gray-500">{{ t(mode === 'image' ? 'studio.emptyImage' : 'studio.emptyVideo') }}</p>
-          <div class="flex flex-wrap gap-2">
-            <button v-for="idea in ideas" :key="idea" type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="prompt = t(`studio.${idea}Prompt`)">
-              {{ t(`studio.${idea}`) }}
-            </button>
+        <div v-if="!visible.length" class="studio-canvas">
+          <div class="studio-canvas-card">
+            <span class="studio-canvas-mark" aria-hidden="true">{{ mode === 'image' ? '◇' : '▷' }}</span>
+            <h2>{{ t(mode === 'image' ? 'studio.imageWelcome' : 'studio.videoWelcome') }}</h2>
+            <p>{{ t('studio.previewEmpty') }}</p>
+            <div class="studio-ideas">
+              <button v-for="idea in ideas" :key="idea" type="button" :disabled="busy" @click="prompt = t(`studio.${idea}Prompt`)">
+                {{ t(`studio.${idea}`) }}
+              </button>
+            </div>
           </div>
+          <span class="studio-spec" aria-hidden="true">
+            <template v-if="mode === 'video'">{{ t('studio.seconds', { value: duration }) }} · {{ resolution }} · {{ ratio }}</template>
+            <template v-else-if="geminiImage">{{ geminiSize || t('studio.automatic') }} · {{ geminiRatio || t('studio.automatic') }}</template>
+            <template v-else-if="seedreamImage">{{ seedreamRatio }} · {{ seedreamResolution }} · ×{{ seedreamCount }}</template>
+            <template v-else>{{ imageSize ? imageSize.replace('x', '×') : t('studio.automatic') }} · ×{{ imageCount }}</template>
+          </span>
         </div>
 
-        <div v-else class="mx-auto w-full max-w-4xl space-y-3 py-4">
-          <article v-for="turn in visible" :key="turn.id" class="card space-y-3 p-4">
+        <div v-else class="studio-results">
+          <article v-for="turn in visible" :key="turn.id" class="studio-turn">
             <div class="flex flex-wrap items-start justify-between gap-2">
-              <p class="min-w-0 whitespace-pre-wrap break-words font-medium">{{ turn.prompt }}</p>
+              <p class="studio-turn-prompt">{{ turn.prompt }}</p>
               <button
                 v-if="turn.status === 'failed'"
                 type="button"
-                class="btn btn-secondary btn-sm"
+                class="studio-tool"
                 :disabled="busy || removingFailed || checking.has(turn.id)"
                 @click="requestFailedRemoval([turn])"
               >
                 {{ t('studio.removeFailed') }}
               </button>
             </div>
-            <p class="text-xs text-gray-500">{{ turn.model }} · {{ t(`studio.${turn.submissionState || turn.status}`) }}</p>
+            <p class="studio-turn-meta">
+              <span class="studio-model-chip">{{ turn.model }}</span>
+              <span class="studio-state" :class="`is-${turn.status}`">{{ t(`studio.${turn.submissionState || turn.status}`) }}</span>
+            </p>
             <p v-if="turn.task?.startsWith('studio-')" class="break-all text-xs text-gray-500">{{ t('studio.submissionID') }} {{ turn.task }}</p>
-            <p v-if="turn.released" class="text-sm text-red-600">{{ t('studio.released') }}</p>
-            <p v-if="turn.error" class="break-words text-sm text-red-600">{{ turn.error }}</p>
-            <div v-if="turn.references?.length" class="flex items-center gap-2 text-xs">
+            <p v-if="turn.released" class="studio-error">{{ t('studio.released') }}</p>
+            <p v-if="turn.error" class="studio-error">{{ turn.error }}</p>
+            <div v-if="turn.references?.length" class="flex flex-wrap items-center gap-2 text-xs text-gray-500">
               <span>{{ t('studio.usedReferences') }}</span>
-              <img v-for="(src, index) in turn.references" :key="index" :src="src" :alt="`${t('studio.referenceImage')} ${index + 1}`" class="h-9 w-9 rounded object-cover" referrerpolicy="no-referrer" />
-              <button type="button" class="btn btn-secondary btn-sm" :disabled="busy || attaching" @click="references = [...turn.references]">{{ t('studio.reuseReferences') }}</button>
+              <img v-for="(src, index) in turn.references" :key="index" :src="src" :alt="`${t('studio.referenceImage')} ${index + 1}`" class="h-9 w-9 rounded-lg object-cover" referrerpolicy="no-referrer" />
+              <button type="button" class="studio-tool" :disabled="busy || attaching" @click="references = [...turn.references]">{{ t('studio.reuseReferences') }}</button>
             </div>
-            <div v-for="(image, index) in turn.images || (turn.image ? [turn.image] : [])" :key="index">
-              <img :src="image" :alt="t('studio.imageResult')" class="max-h-96 max-w-full rounded-lg object-contain" referrerpolicy="no-referrer" />
-              <a :href="image" :download="safeRemote(image) ? undefined : `image-${index + 1}`" target="_blank" rel="noopener noreferrer" class="text-xs underline">{{ t(safeRemote(image) ? 'studio.openOriginalImage' : 'studio.download') }}</a>
+            <div v-if="(turn.images || (turn.image ? [turn.image] : [])).length" class="studio-images">
+              <figure v-for="(image, index) in turn.images || (turn.image ? [turn.image] : [])" :key="index">
+                <img :src="image" :alt="t('studio.imageResult')" referrerpolicy="no-referrer" />
+                <figcaption>
+                  <a :href="image" :download="safeRemote(image) ? undefined : `image-${index + 1}`" target="_blank" rel="noopener noreferrer" class="studio-link">{{ t(safeRemote(image) ? 'studio.openOriginalImage' : 'studio.download') }}</a>
+                </figcaption>
+              </figure>
             </div>
             <button
               v-if="turn.status === 'pending'"
               type="button"
-              class="btn btn-secondary btn-sm"
+              class="studio-tool"
               :disabled="checking.has(turn.id)"
               @click="poll(turn)"
             >
@@ -328,7 +375,7 @@
               <button
                 v-if="!videos[turn.id]"
                 type="button"
-                class="btn btn-secondary"
+                class="studio-tool"
                 :disabled="checking.has(turn.id)"
                 @click="preview(turn)"
               >
@@ -339,9 +386,9 @@
                   controls
                   preload="metadata"
                   :src="videos[turn.id].url"
-                  class="max-h-96 max-w-full rounded-lg"
+                  class="studio-video"
                 /><a
-                  class="btn btn-secondary btn-sm"
+                  class="studio-tool w-fit"
                   :href="videos[turn.id].url"
                   :download="
                     videos[turn.id].extension ? `video-${turn.id}.${videos[turn.id].extension}` : undefined
@@ -806,85 +853,664 @@ async function preview(turn: Turn) {
   }
 }
 </script>
+
 <style scoped>
+/* Tokens: ink #14213d · hairline #e3e8f2 · field #f6f8fc · primary from Tailwind config */
 .studio-workspace {
+  --ink: #14213d;
+  --line: #e3e8f2;
+  --field: #f6f8fc;
+  --muted: #5b6b84;
   display: grid;
+  gap: 1.25rem;
   min-width: 0;
-  border: 1px solid rgb(148 163 184 / 25%);
-  border-radius: 0.75rem;
-  overflow: hidden;
 }
+.studio-workspace:is(.dark *) {
+  --ink: #eef2f9;
+  --line: rgb(71 85 105 / 0.55);
+  --field: rgb(15 23 42 / 0.55);
+  --muted: #9aa8bd;
+}
+.studio-panel {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 1.5rem;
+  background: #fff;
+  box-shadow:
+    0 1px 2px rgb(20 33 61 / 0.04),
+    0 18px 40px -28px rgb(20 33 61 / 0.35);
+}
+.studio-panel:is(.dark *) {
+  @apply bg-dark-800;
+}
+
+/* ---------- settings ---------- */
 .studio-settings {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  min-width: 0;
-  padding: 0.75rem;
-  border-bottom: 1px solid rgb(148 163 184 / 25%);
-  background: rgb(148 163 184 / 6%);
-}
-.studio-settings-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
+  padding: 1.25rem 1.25rem 1.375rem;
 }
 .studio-form {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 1rem;
   min-width: 0;
+}
+.studio-panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-bottom: 0.875rem;
+  border-bottom: 1px solid var(--line);
+}
+.studio-panel-head h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+.studio-engine {
+  max-width: 11rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
 }
 .studio-field {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 0.375rem;
   min-width: 0;
-  font-size: 0.75rem;
-  line-height: 1rem;
 }
-.studio-grid-2 {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+.studio-label {
+  font-size: 0.75rem;
+  font-weight: 650;
+  color: var(--ink);
+}
+.studio-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
   gap: 0.5rem;
 }
+.studio-sublabel {
+  font-size: 0.6875rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+.studio-count {
+  font-size: 0.6875rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.studio-settings .input {
+  width: 100%;
+  border-color: var(--line);
+  border-radius: 0.75rem;
+  background-color: var(--field);
+  font-size: 0.8125rem;
+}
+.studio-settings .input:focus {
+  @apply border-primary-400 bg-white dark:bg-dark-900;
+}
+.studio-prompt {
+  min-height: 8rem;
+  resize: vertical;
+  line-height: 1.6;
+}
+.studio-note,
+.studio-hint {
+  margin: -0.375rem 0 0;
+  font-size: 0.6875rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.studio-hint {
+  margin: 0;
+}
+.studio-inline-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin-top: -0.5rem;
+}
+.studio-link {
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: rgb(49 94 208 / 0.35);
+  @apply text-primary-600 dark:text-primary-300;
+}
+.studio-link:hover:not(:disabled) {
+  text-decoration-color: currentColor;
+}
+.studio-params {
+  display: grid;
+  gap: 0.625rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0.875rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: linear-gradient(180deg, rgb(246 248 252 / 0.7), transparent);
+}
+.studio-params:is(.dark *) {
+  background: rgb(15 23 42 / 0.25);
+}
+.studio-params > legend {
+  float: left;
+  width: 100%;
+  margin-bottom: 0.125rem;
+  padding: 0;
+}
+.studio-params .input {
+  background-color: #fff;
+}
+.studio-params .input:is(.dark *) {
+  background-color: var(--field);
+}
+.studio-grid-2,
 .studio-grid-3 {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.5rem;
 }
-.studio-main {
+.studio-grid-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.studio-grid-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.studio-segmented {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border-radius: 0.75rem;
+  background: rgb(20 33 61 / 0.05);
+}
+.studio-segmented:is(.dark *) {
+  background: rgb(0 0 0 / 0.25);
+}
+.studio-segmented button {
+  flex: 1;
+  padding: 0.375rem 0.5rem;
+  border-radius: 0.5625rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
+  transition:
+    background-color 0.15s,
+    color 0.15s;
+}
+.studio-segmented button.is-active {
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(20 33 61 / 0.12);
+  @apply text-primary-700;
+}
+.studio-segmented button.is-active:is(.dark *) {
+  @apply bg-dark-700 text-primary-300;
+}
+.studio-drop {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.75rem;
+  border: 1.5px dashed;
+  border-radius: 1rem;
+  transition:
+    border-color 0.15s,
+    background-color 0.15s;
+  @apply border-primary-200 bg-primary-50/40 dark:border-primary-800 dark:bg-primary-900/10;
+}
+.studio-drop:hover:not(:disabled) {
+  @apply border-primary-400 bg-primary-50;
+}
+.studio-drop:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.studio-drop-icon {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 0.75rem;
+  font-size: 1.125rem;
+  font-weight: 700;
+  @apply bg-primary-100 text-primary-700 dark:bg-primary-900/40 dark:text-primary-300;
+}
+.studio-drop strong {
+  display: block;
+  font-size: 0.8125rem;
+  font-weight: 650;
+  color: var(--ink);
+}
+.studio-drop small {
+  display: block;
+  margin-top: 0.125rem;
+  font-size: 0.6875rem;
+  color: var(--muted);
+}
+.studio-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.studio-thumb {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 0.125rem;
+}
+.studio-thumb img {
+  width: 3.25rem;
+  height: 3.25rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  object-fit: cover;
+}
+.studio-thumb-remove {
+  position: absolute;
+  top: -0.375rem;
+  right: -0.375rem;
+  display: grid;
+  place-items: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  border: 2px solid #fff;
+  border-radius: 9999px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 0.75rem;
+  line-height: 1;
+}
+.studio-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.875rem;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--ink);
+  cursor: pointer;
+}
+.studio-option input {
+  margin-top: 0.125rem;
+  @apply rounded text-primary-600 focus:ring-primary-500;
+}
+.studio-error {
+  overflow-wrap: anywhere;
+  font-size: 0.8125rem;
+  @apply text-red-600 dark:text-red-400;
+}
+.studio-submit {
+  position: relative;
+  width: 100%;
+  padding: 0.8125rem 1rem;
+  border-radius: 0.875rem;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #fff;
+  background: linear-gradient(135deg, #4a7ee8 0%, #315ed0 55%, #284fb5 100%);
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.25) inset,
+    0 12px 24px -14px rgb(40 79 181 / 0.75);
+  transition:
+    box-shadow 0.15s,
+    filter 0.15s;
+}
+.studio-submit:hover:not(:disabled) {
+  filter: brightness(1.05);
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.25) inset,
+    0 16px 28px -14px rgb(40 79 181 / 0.85);
+}
+.studio-submit:disabled {
+  cursor: not-allowed;
+  filter: saturate(0.55);
+  opacity: 0.55;
+  box-shadow: none;
+}
+.studio-submit:focus-visible,
+.studio-drop:focus-visible,
+.studio-tool:focus-visible,
+.studio-ideas button:focus-visible {
+  outline: 2px solid theme('colors.primary.500');
+  outline-offset: 2px;
+}
+.studio-billing {
+  padding: 0.875rem;
+  border-radius: 1rem;
+  background: var(--field);
+}
+.studio-billing h3 {
+  margin: 0 0 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+.studio-billing p {
+  margin: 0;
+  font-size: 0.6875rem;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.studio-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin-top: 0.625rem;
+}
+.studio-chips span {
+  padding: 0.1875rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 9999px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: var(--ink);
+  background: #fff;
+}
+.studio-chips span:is(.dark *) {
+  background: transparent;
+}
+
+/* ---------- stage ---------- */
+.studio-stage {
   display: flex;
   flex-direction: column;
-  min-width: 0;
   min-height: 0;
+  overflow: hidden;
 }
-.studio-main-head {
+.studio-stage-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.875rem 1.25rem;
+  border-bottom: 1px solid var(--line);
+}
+.studio-status {
+  display: flex;
+  align-items: center;
   gap: 0.5rem;
-  padding: 0.5rem 1rem;
-  border-bottom: 1px solid rgb(148 163 184 / 25%);
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+.studio-status-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 9999px;
+  box-shadow: 0 0 0 4px rgb(49 94 208 / 0.14);
+  @apply bg-primary-500;
+}
+.studio-status-dot.is-busy {
+  animation: studio-pulse 1.4s ease-in-out infinite;
+}
+@keyframes studio-pulse {
+  50% {
+    box-shadow: 0 0 0 7px rgb(49 94 208 / 0.05);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .studio-status-dot.is-busy {
+    animation: none;
+  }
+}
+.studio-stage-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.studio-thread-select {
+  width: auto;
+  max-width: 15rem;
+  padding-top: 0.3125rem;
+  padding-bottom: 0.3125rem;
+  border-color: var(--line);
+  border-radius: 0.625rem;
+  font-size: 0.75rem;
+}
+.studio-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.3125rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.625rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ink);
+  background: #fff;
+  transition: border-color 0.15s;
+}
+.studio-tool:is(.dark *) {
+  background: transparent;
+}
+.studio-tool:hover:not(:disabled) {
+  @apply border-primary-300;
+}
+.studio-tool:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
 }
 .studio-transcript {
   flex: 1;
-  min-height: 13rem;
-  padding: 0 1rem;
+  min-height: 24rem;
+  padding: 1rem;
   overflow-y: auto;
 }
+.studio-canvas {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 100%;
+  min-height: 22rem;
+  padding: 2rem 1rem 3.5rem;
+  border: 1px solid var(--line);
+  border-radius: 1.125rem;
+  background-color: #fbfcfe;
+  background-image:
+    radial-gradient(ellipse at 50% 45%, rgb(255 255 255 / 0.95) 0, rgb(255 255 255 / 0) 60%),
+    linear-gradient(rgb(49 94 208 / 0.07) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(49 94 208 / 0.07) 1px, transparent 1px);
+  background-size:
+    100% 100%,
+    28px 28px,
+    28px 28px;
+}
+.studio-canvas:is(.dark *) {
+  background-color: rgb(15 23 42 / 0.4);
+  background-image:
+    linear-gradient(rgb(148 163 184 / 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(148 163 184 / 0.08) 1px, transparent 1px);
+  background-size:
+    28px 28px,
+    28px 28px;
+}
+.studio-canvas-card {
+  display: grid;
+  justify-items: center;
+  gap: 0.5rem;
+  width: min(100%, 24rem);
+  padding: 1.75rem 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: 1.25rem;
+  text-align: center;
+  background: rgb(255 255 255 / 0.92);
+  box-shadow: 0 20px 44px -30px rgb(20 33 61 / 0.45);
+  backdrop-filter: blur(6px);
+}
+.studio-canvas-card:is(.dark *) {
+  @apply bg-dark-800/90;
+}
+.studio-canvas-mark {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 0.875rem;
+  font-size: 1.25rem;
+  @apply bg-primary-50 text-primary-600 dark:bg-primary-900/30 dark:text-primary-300;
+}
+.studio-canvas-card h2 {
+  margin: 0.25rem 0 0;
+  font-size: 1.125rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+.studio-canvas-card p {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.studio-ideas {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.375rem;
+  margin-top: 0.5rem;
+}
+.studio-ideas button {
+  padding: 0.3125rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ink);
+  background: #fff;
+  transition: border-color 0.15s;
+}
+.studio-ideas button:is(.dark *) {
+  background: transparent;
+}
+.studio-ideas button:hover:not(:disabled) {
+  @apply border-primary-300 text-primary-700 dark:text-primary-300;
+}
+.studio-spec {
+  position: absolute;
+  bottom: 1rem;
+  left: 1rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.3125rem 0.75rem 0.3125rem 0.625rem;
+  border: 1px solid var(--line);
+  border-radius: 9999px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: var(--ink);
+  background: #fff;
+}
+.studio-spec::before {
+  content: '';
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 9999px;
+  @apply bg-primary-500;
+}
+.studio-spec:is(.dark *) {
+  @apply bg-dark-800;
+}
+.studio-results {
+  display: grid;
+  gap: 0.875rem;
+  max-width: 56rem;
+  margin: 0 auto;
+}
+.studio-turn {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem 1.125rem;
+  border: 1px solid var(--line);
+  border-radius: 1.125rem;
+  background: #fff;
+}
+.studio-turn:is(.dark *) {
+  background: rgb(15 23 42 / 0.3);
+}
+.studio-turn-prompt {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-size: 0.875rem;
+  line-height: 1.7;
+  color: var(--ink);
+}
+.studio-turn-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  margin: 0;
+}
+.studio-model-chip,
+.studio-state {
+  padding: 0.125rem 0.5rem;
+  border-radius: 9999px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+.studio-model-chip {
+  color: var(--muted);
+  background: var(--field);
+}
+.studio-state {
+  @apply bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300;
+}
+.studio-state.is-ready {
+  @apply bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300;
+}
+.studio-state.is-failed {
+  @apply bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-300;
+}
+.studio-images {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: 0.75rem;
+}
+.studio-images figure {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0;
+}
+.studio-images img {
+  width: 100%;
+  max-height: 28rem;
+  border: 1px solid var(--line);
+  border-radius: 0.875rem;
+  object-fit: contain;
+  background: var(--field);
+}
+.studio-video {
+  max-height: 26rem;
+  max-width: 100%;
+  border-radius: 0.875rem;
+}
+
 @media (min-width: 1024px) {
   .studio-workspace {
-    height: max(39rem, calc(100dvh - 10rem));
-    grid-template-columns: 21rem minmax(0, 1fr);
+    height: max(40rem, calc(100dvh - 15rem));
+    grid-template-columns: 23rem minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
   }
   .studio-settings {
     min-height: 0;
     overflow-y: auto;
-    border-bottom: 0;
-    border-right: 1px solid rgb(148 163 184 / 25%);
+    scrollbar-gutter: stable;
   }
   .studio-transcript {
     min-height: 0;

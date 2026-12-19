@@ -46,7 +46,10 @@
         </li>
         <li v-if="!history.length" class="px-1 text-sm text-gray-500">{{ t('studio.noChats') }}</li>
       </ul>
-      <p class="mt-auto text-xs text-gray-500">{{ t('studio.device') }}</p>
+      <div class="mt-auto space-y-2 border-t border-gray-100 pt-3 dark:border-dark-700">
+        <ChatSupport />
+        <p class="text-xs text-gray-500">{{ t('studio.device') }}</p>
+      </div>
     </aside>
 
     <section class="flex min-h-0 min-w-0 flex-col gap-3">
@@ -60,7 +63,6 @@
         <div class="flex flex-wrap items-center gap-2">
           <span v-if="selected" class="chat-pill" :title="t('studio.key')">{{ selected.name }}</span>
           <span v-if="model.trim()" class="chat-pill" :title="t('studio.model')">{{ model }}</span>
-          <ChatSupport />
         </div>
       </header>
 
@@ -395,7 +397,7 @@ async function send() {
   background: #fff;
   box-shadow: 0 1px 3px rgb(15 23 42 / 0.04);
 }
-:global(.dark) .chat-card {
+.chat-card:is(.dark *) {
   border-color: rgb(55 65 81 / 0.7);
   background: rgb(31 41 55);
 }
@@ -421,10 +423,10 @@ async function send() {
 .chat-chip:hover:not(:disabled) {
   background: rgb(243 244 246);
 }
-:global(.dark) .chat-chip {
+.chat-chip:is(.dark *) {
   border-color: rgb(75 85 99);
 }
-:global(.dark) .chat-chip:hover:not(:disabled) {
+.chat-chip:hover:not(:disabled):is(.dark *) {
   background: rgb(55 65 81);
 }
 .chat-session {
@@ -435,7 +437,7 @@ async function send() {
 .chat-session:not(.is-active):hover {
   background: rgb(243 244 246);
 }
-:global(.dark) .chat-session:not(.is-active):hover {
+.chat-session:not(.is-active):hover:is(.dark *) {
   background: rgb(55 65 81);
 }
 .chat-session.is-active {
@@ -443,7 +445,7 @@ async function send() {
   color: #fff;
   box-shadow: 0 6px 16px rgb(15 23 42 / 0.18);
 }
-:global(.dark) .chat-session.is-active {
+.chat-session.is-active:is(.dark *) {
   @apply bg-primary-600;
 }
 .chat-pill {
@@ -495,7 +497,7 @@ async function send() {
 .chat-input:focus {
   @apply border-primary-500 bg-white;
 }
-:global(.dark) .chat-input {
+.chat-input:is(.dark *) {
   border-color: rgb(75 85 99);
   background: rgb(17 24 39);
 }

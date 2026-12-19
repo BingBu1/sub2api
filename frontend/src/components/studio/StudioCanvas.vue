@@ -1,13 +1,8 @@
 <template>
   <section class="space-y-4">
     <header class="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <h1 class="text-2xl font-semibold">{{ t('studio.canvas') }}</h1>
-        <p class="mt-1 text-sm text-gray-500">{{ t('studio.local') }}</p>
-      </div>
+      <p class="text-sm text-gray-500">{{ t('studio.local') }}</p>
       <div class="flex flex-wrap gap-2">
-        <RouterLink class="btn btn-secondary" to="/studio/image">{{ t('studio.image') }}</RouterLink>
-        <RouterLink class="btn btn-secondary" to="/studio/video">{{ t('studio.video') }}</RouterLink>
         <button class="btn btn-primary" :disabled="!loaded" @click="createBoard">
           ＋ {{ t('studio.newBoard') }}
         </button>
