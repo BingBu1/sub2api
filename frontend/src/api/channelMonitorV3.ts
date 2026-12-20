@@ -36,6 +36,10 @@ export interface MonitorV3Cell {
 }
 
 export interface MonitorV3ComponentStatus {
+  cache_rate?: number | null
+  health_score?: number | null
+  ttft_avg_ms?: number | null
+  ttft_p90_ms?: number | null
   id: number
   name: string
   description?: string
@@ -278,4 +282,46 @@ export async function reorder(categoryIds: number[], componentIds: number[]) {
 export async function setMonitorMode(mode: ChannelMonitorMode) {
   const { data } = await apiClient.put<{ mode: ChannelMonitorMode }>('/admin/channel-monitor-mode', { mode })
   return data.mode
+}
+
+export interface QualityRules {
+  min_samples: number
+  mismatch_pct: number
+  missing_pct: number
+  min_baseline: number
+  cost_factor: number
+  min_output: number
+  min_tps: number
+  max_tps: number
+  tolerance_pct: number
+  usd_to_cny: number
+  context_limits: Record<string, number>
+}
+export interface QualityItem {
+  group_id: number
+  group_name: string
+  model: string
+  account_id: number
+  account_name: string
+  samples: number
+  routed: number
+  mapped: number
+  declared: number
+  different: number
+  unexpected: number
+  missing: number
+  text: number
+  checked: number
+  findings: Record<string, { at: string; value: number; reference: number; count: number }>
+}
+export interface QualityReport {
+  through: string | null
+  rules: QualityRules
+  items: QualityItem[]
+}
+export async function getQualityReport() {
+  return (await apiClient.get<QualityReport>('/admin/channel-monitor-v3/quality')).data
+}
+export async function saveQualityRules(rules: QualityRules) {
+  return (await apiClient.put<QualityRules>('/admin/channel-monitor-v3/quality/rules', rules)).data
 }

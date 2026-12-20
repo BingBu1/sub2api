@@ -18,6 +18,8 @@ func TestChannelMonitorV3RepositoryIdleProbes(t *testing.T) {
 	repo := NewChannelMonitorV3Repository(integrationDB)
 	group := mustCreateGroup(t, client, &service.Group{Name: "v3-probe-" + uuid.NewString(), Platform: service.PlatformOpenAI})
 	other := mustCreateGroup(t, client, &service.Group{Name: "v3-probe-other-" + uuid.NewString(), Platform: service.PlatformOpenAI})
+	_, err := integrationDB.ExecContext(ctx, "INSERT INTO channel_monitor_v3_components(name,group_id) VALUES ('probe',$1),('other',$2)", group.ID, other.ID)
+	require.NoError(t, err)
 	original, err := repo.GetConfig(ctx)
 	require.NoError(t, err)
 	t.Cleanup(func() {
@@ -115,6 +117,8 @@ func TestChannelMonitorV3RepositoryCountsRealSuccesses(t *testing.T) {
 	repo := NewChannelMonitorV3Repository(integrationDB)
 	group := mustCreateGroup(t, client, &service.Group{Name: "v3-traffic-" + uuid.NewString(), Platform: service.PlatformOpenAI})
 	other := mustCreateGroup(t, client, &service.Group{Name: "v3-traffic-other-" + uuid.NewString(), Platform: service.PlatformOpenAI})
+	_, scopeErr := integrationDB.ExecContext(ctx, "INSERT INTO channel_monitor_v3_components(name,group_id) VALUES ('traffic',$1)", group.ID)
+	require.NoError(t, scopeErr)
 	user := mustCreateUser(t, client, &service.User{Email: "v3-traffic-" + uuid.NewString() + "@example.com"})
 	key := mustCreateApiKey(t, client, &service.APIKey{UserID: user.ID, Key: "sk-v3-traffic-" + uuid.NewString()})
 	account := mustCreateAccount(t, client, &service.Account{Name: "v3-traffic-" + uuid.NewString(), Platform: service.PlatformOpenAI})

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -255,19 +256,26 @@ func (r *channelMonitorV3Repository) SlotFacts(ctx context.Context, groupIDs []i
 	if len(groupIDs) == 0 {
 		return facts, nil
 	}
+	acc := make(v3Window)
 	args := []any{pq.Array(groupIDs), from, to, fmt.Sprintf("%d seconds", int(interval.Seconds()))}
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT m.group_id, m.model, `+fmt.Sprintf(channelMonitorV3SlotSQL, "m")+`, SUM(m.success_requests), SUM(m.error_requests)
+		SELECT m.group_id, m.model, `+fmt.Sprintf(channelMonitorV3SlotSQL, "m")+`, SUM(m.success_requests), SUM(m.error_requests),
+ SUM(m.input_tokens), SUM(m.cache_creation_tokens), SUM(m.cache_read_tokens), SUM(m.ttft_sum_ms), SUM(m.ttft_count)
 		FROM channel_monitor_v2_metrics_1m m
-		WHERE m.group_id = ANY($1) AND m.bucket_start >= $2 AND m.bucket_start < $3
+		WHERE m.group_id = ANY($1) AND m.bucket_start >= $2 AND m.bucket_start < $3 AND `+monitorScope("m.group_id", "m.model")+`
 		GROUP BY 1, 2, 3`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("load channel monitor v3 metrics: %w", err)
 	}
 	if err := scanChannelMonitorV3Rows(rows, func(rows *sql.Rows) error {
 		var f service.ChannelMonitorV3Fact
-		if err := rows.Scan(&f.GroupID, &f.Model, &f.Slot, &f.Success, &f.Errors); err != nil {
+		var v channelMonitorV2Fact
+		if err := rows.Scan(&f.GroupID, &f.Model, &f.Slot, &f.Success, &f.Errors, &v.Input, &v.CacheCreation, &v.CacheRead, &v.TTFTSum, &v.TTFTCount); err != nil {
 			return err
+		}
+		if withLatency {
+			v.Success, v.Errors = f.Success, f.Errors
+			acc.each(f.GroupID, f.Model, func(a *metricAccumulator) { a.addFact(v) })
 		}
 		facts.Metrics = append(facts.Metrics, f)
 		return nil
@@ -277,7 +285,7 @@ func (r *channelMonitorV3Repository) SlotFacts(ctx context.Context, groupIDs []i
 	rows, err = r.db.QueryContext(ctx, `
 		SELECT e.group_id, e.model, `+fmt.Sprintf(channelMonitorV3SlotSQL, "e")+`, e.error_category, SUM(e.error_requests)
 		FROM channel_monitor_v2_error_metrics_1m e
-		WHERE e.group_id = ANY($1) AND e.bucket_start >= $2 AND e.bucket_start < $3 AND e.taxonomy_version = $5
+		WHERE e.group_id = ANY($1) AND e.bucket_start >= $2 AND e.bucket_start < $3 AND `+monitorScope("e.group_id", "e.model")+` AND e.taxonomy_version = $5
 		GROUP BY 1, 2, 3, 4`, append(args, service.ChannelMonitorV2TaxonomyVersion)...)
 	if err != nil {
 		return nil, fmt.Errorf("load channel monitor v3 errors: %w", err)
@@ -299,7 +307,7 @@ func (r *channelMonitorV3Repository) SlotFacts(ctx context.Context, groupIDs []i
 	rows, err = r.db.QueryContext(ctx, `
 		SELECT h.group_id, h.model, `+fmt.Sprintf(channelMonitorV3SlotSQL, "h")+`, h.upper_bound_ms, SUM(h.sample_count)
 		FROM channel_monitor_v2_latency_histograms_1m h
-		WHERE h.group_id = ANY($1) AND h.bucket_start >= $2 AND h.bucket_start < $3 AND h.user_id = 0 AND h.metric = 'ttft'
+		WHERE h.group_id = ANY($1) AND h.bucket_start >= $2 AND h.bucket_start < $3 AND `+monitorScope("h.group_id", "h.model")+` AND h.user_id = 0 AND h.metric = 'ttft'
 		GROUP BY 1, 2, 3, 4`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("load channel monitor v3 latency: %w", err)
@@ -309,12 +317,57 @@ func (r *channelMonitorV3Repository) SlotFacts(ctx context.Context, groupIDs []i
 		if err := rows.Scan(&f.GroupID, &f.Model, &f.Slot, &f.UpperBound, &f.Count); err != nil {
 			return err
 		}
+		acc.each(f.GroupID, f.Model, func(a *metricAccumulator) {
+			a.addHistogram(channelMonitorV2Histogram{Metric: "ttft", UpperBound: f.UpperBound, Count: f.Count})
+		})
 		facts.Latency = append(facts.Latency, f)
 		return nil
 	}); err != nil {
 		return nil, err
 	}
+	cfg, err := (&channelMonitorV2Repository{db: r.db}).GetConfig(ctx)
+	if err != nil {
+		return nil, err
+	}
+	facts.Indicators = acc.indicators(facts.Errors, cfg)
 	return facts, nil
+}
+
+// Merge the entire window before taking percentiles. A whole-group component
+// and a single-model component may coexist without double-counting traffic.
+type v3Window map[service.ChannelMonitorV3Key]*metricAccumulator
+
+func (w v3Window) each(group int64, model string, apply func(*metricAccumulator)) {
+	for _, m := range []string{"", model} {
+		k := service.ChannelMonitorV3Key{GroupID: group, Model: m}
+		if w[k] == nil {
+			w[k] = newMetricAccumulator()
+		}
+		apply(w[k])
+		if model == "" {
+			break
+		}
+	}
+}
+func (w v3Window) indicators(errors []service.ChannelMonitorV3ErrorFact, cfg *service.ChannelMonitorV2Config) map[service.ChannelMonitorV3Key]service.ChannelMonitorV3Indicators {
+	for _, e := range errors {
+		if slices.Contains(cfg.IgnoredErrorCategories, e.Category) {
+			w.each(e.GroupID, e.Model, func(a *metricAccumulator) { a.errors = max(0, a.errors-e.Errors) })
+		}
+	}
+	out := make(map[service.ChannelMonitorV3Key]service.ChannelMonitorV3Indicators, len(w))
+	for k, a := range w {
+		m := a.metric(1, false)
+		if m.RequestCount == 0 {
+			continue
+		}
+		v := service.ChannelMonitorV3Indicators{HealthScore: service.ChannelMonitorV2HealthForWithThresholds(m, cfg.HealthThresholds).Score, TTFTAvgMs: m.TTFT.AvgMs, TTFTP90Ms: m.TTFT.P90Ms}
+		if m.CacheRateDenominator > 0 {
+			v.CacheRate = &m.CacheRate
+		}
+		out[k] = v
+	}
+	return out
 }
 
 // RangeFacts reads V2's hourly rollups, which cover 30 days.
@@ -327,7 +380,7 @@ func (r *channelMonitorV3Repository) RangeFacts(ctx context.Context, groupIDs []
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT m.group_id, m.model, SUM(m.success_requests), SUM(m.error_requests)
 		FROM channel_monitor_v2_metrics_rollup m
-		WHERE m.bucket_seconds = 3600 AND m.group_id = ANY($1) AND m.bucket_start >= $2 AND m.bucket_start < $3
+		WHERE m.bucket_seconds = 3600 AND m.group_id = ANY($1) AND m.bucket_start >= $2 AND m.bucket_start < $3 AND `+monitorScope("m.group_id", "m.model")+`
 		GROUP BY 1, 2`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("load channel monitor v3 totals: %w", err)
@@ -345,7 +398,7 @@ func (r *channelMonitorV3Repository) RangeFacts(ctx context.Context, groupIDs []
 	rows, err = r.db.QueryContext(ctx, `
 		SELECT e.group_id, e.model, e.error_category, SUM(e.error_requests)
 		FROM channel_monitor_v2_error_metrics_rollup e
-		WHERE e.bucket_seconds = 3600 AND e.group_id = ANY($1) AND e.bucket_start >= $2 AND e.bucket_start < $3
+		WHERE e.bucket_seconds = 3600 AND e.group_id = ANY($1) AND e.bucket_start >= $2 AND e.bucket_start < $3 AND `+monitorScope("e.group_id", "e.model")+`
 		  AND e.taxonomy_version = $4
 		GROUP BY 1, 2, 3`, append(args, service.ChannelMonitorV2TaxonomyVersion)...)
 	if err != nil {
@@ -385,4 +438,10 @@ func scanChannelMonitorV3Rows(rows *sql.Rows, scan func(*sql.Rows) error) error 
 		}
 	}
 	return rows.Err()
+}
+
+// Arguments are SQL column expressions supplied by the repository, never client input.
+func monitorScope(group, model string) string {
+	return fmt.Sprintf(`EXISTS (SELECT 1 FROM channel_monitor_v3_components c JOIN groups g ON g.id=c.group_id
+ WHERE c.enabled AND g.status='active' AND g.deleted_at IS NULL AND c.group_id=%s AND (c.model='' OR c.model=%s))`, group, model)
 }

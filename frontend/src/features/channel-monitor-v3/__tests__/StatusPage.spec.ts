@@ -55,6 +55,16 @@ afterEach(() => {
 })
 
 describe('V3 status page', () => {
+  it('distinguishes a measured zero from missing samples on both card types', () => {
+    const wrapper = render(page({ featured: component(1, 'A', { cache_rate: 0, health_score: 0, ttft_avg_ms: 1500, ttft_p90_ms: 3000 }) }))
+    const metrics = wrapper.findAll('[data-testid="window-metrics"]')
+    const values = metrics[0].findAll('dd').map(d => d.text())
+    expect(values.slice(0, 2)).toEqual(['0%', '0/100'])
+    expect(values[2]).toContain('1.5')
+    expect(values[3]).toContain('3')
+    expect(metrics[1].findAll('dd').map(d => d.text())).toEqual(['—', '—', '—', '—'])
+  })
+
   it('renders the featured card, categories, components and aligned bars', () => {
     const wrapper = render(page())
     const featured = wrapper.get('[data-testid="monitor-v3-featured"]')

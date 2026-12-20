@@ -174,10 +174,24 @@ type ChannelMonitorV3LatencyFact struct {
 	Count      int64
 }
 
+type ChannelMonitorV3Key struct {
+	GroupID int64
+	Model   string
+}
+
+// Only rates and latency leave the server. These describe the visible window, excluding probes.
+type ChannelMonitorV3Indicators struct {
+	CacheRate   *float64 `json:"cache_rate"`
+	HealthScore *float64 `json:"health_score"`
+	TTFTAvgMs   *float64 `json:"ttft_avg_ms"`
+	TTFTP90Ms   *int64   `json:"ttft_p90_ms"`
+}
+
 type ChannelMonitorV3Facts struct {
-	Metrics []ChannelMonitorV3Fact
-	Errors  []ChannelMonitorV3ErrorFact
-	Latency []ChannelMonitorV3LatencyFact
+	Indicators map[ChannelMonitorV3Key]ChannelMonitorV3Indicators
+	Metrics    []ChannelMonitorV3Fact
+	Errors     []ChannelMonitorV3ErrorFact
+	Latency    []ChannelMonitorV3LatencyFact
 	// Probes are the idle probes of the checked groups; empty while probing is off.
 	Probes []ChannelMonitorV3ProbeFact
 }
@@ -201,6 +215,7 @@ type ChannelMonitorV3Cell struct {
 }
 
 type ChannelMonitorV3ComponentStatus struct {
+	ChannelMonitorV3Indicators
 	ID          int64    `json:"id"`
 	Name        string   `json:"name"`
 	Description string   `json:"description,omitempty"`
@@ -300,6 +315,7 @@ func (v ChannelMonitorV3Viewer) canSee(c ChannelMonitorV3Component) bool {
 }
 
 type ChannelMonitorV3Repository interface {
+	QualityRepository
 	GetConfig(ctx context.Context) (*ChannelMonitorV3Config, error)
 	// UpdateConfig returns nil when expectedVersion no longer matches.
 	UpdateConfig(ctx context.Context, cfg ChannelMonitorV3Config, expectedVersion int, updatedBy int64) (*ChannelMonitorV3Config, error)
@@ -611,7 +627,7 @@ func (s *ChannelMonitorV3Service) visibleComponents(ctx context.Context, viewer 
 	visible := make([]ChannelMonitorV3Component, 0, len(components))
 	groups := []int64{}
 	for _, component := range components {
-		if component.Enabled && viewer.canSee(component) {
+		if component.Enabled && !component.GroupDeleted && (component.GroupStatus == "" || component.GroupStatus == StatusActive) && viewer.canSee(component) {
 			visible = append(visible, component)
 			if !slices.Contains(groups, component.GroupID) {
 				groups = append(groups, component.GroupID)
@@ -735,6 +751,9 @@ func (s *ChannelMonitorV3Service) componentStatus(cfg ChannelMonitorV3Config, co
 		ID: component.ID, Name: component.Name, Description: component.Description, Model: component.Model,
 		Status: ChannelMonitorV3StatusUnknown,
 		Cells:  channelMonitorV3Cells(cfg, component, facts, first, cfg.Cells, interval, viewer.Admin),
+	}
+	if facts != nil {
+		item.ChannelMonitorV3Indicators = facts.Indicators[ChannelMonitorV3Key{component.GroupID, component.Model}]
 	}
 	for i := len(item.Cells) - 1; i >= 0; i-- {
 		cell := item.Cells[i]
