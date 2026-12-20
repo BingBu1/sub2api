@@ -40,6 +40,34 @@ it('reuses the first matching active key, even on a later page', async () => {
   expect(create).not.toHaveBeenCalled()
 })
 
+it('reuses an existing active key even when it has a custom name', async () => {
+  const manual = { ...key, name: '我的 API Key' }
+  list.mockResolvedValue({ items: [manual], pages: 1 })
+  expect(await resolve()).toEqual(manual)
+  expect(create).not.toHaveBeenCalled()
+})
+
+it('recognizes a multi-group key when the selected group is secondary', async () => {
+  const multi = { ...key, name: '我的多分组 Key', group_id: 3, group_ids: [3, 7] }
+  list.mockResolvedValue({ items: [multi], pages: 1 })
+  expect(await resolve()).toEqual(multi)
+  expect(create).not.toHaveBeenCalled()
+})
+
+it('does not list or create keys when changing the selected group', async () => {
+  const second = { ...group, id: 8, name: 'Second group' }
+  getAvailable.mockResolvedValue([group, second])
+  plaza.mockResolvedValue({ groups: [group, second].map(item => ({ id: item.id, models: [{ name: 'gpt-image-2' }] })) })
+  const wrapper = mount(StudioGroupPicker, { props: { owner: 1, mode: 'image', disabled: false }, global })
+  await flushPromises()
+  await wrapper.get('select').setValue('8')
+  await flushPromises()
+  expect(wrapper.emitted('catalog')?.at(-1)?.[0]).toMatchObject({ id: 8 })
+  expect(list).not.toHaveBeenCalled()
+  expect(create).not.toHaveBeenCalled()
+  wrapper.unmount()
+})
+
 it('coalesces concurrent lookups and checks again after deletion', async () => {
   await Promise.all([resolve(), resolve(), resolve()])
   expect(list).toHaveBeenCalledTimes(1)
@@ -49,8 +77,8 @@ it('coalesces concurrent lookups and checks again after deletion', async () => {
   expect(create).toHaveBeenCalledTimes(2)
 })
 
-it('does not adopt renamed, inactive, other-group or other-owner keys', async () => {
-  list.mockResolvedValue({ pages: 1, items: [{ ...key, name: 'Mine' }, { ...key, status: 'inactive' },
+it('ignores inactive, other-group and other-owner keys when no usable group key exists', async () => {
+  list.mockResolvedValue({ pages: 1, items: [{ ...key, status: 'inactive' },
     { ...key, group_id: 9 }, { ...key, user_id: 2 }] })
   expect(await resolve()).toEqual(key)
   expect(create).toHaveBeenCalledTimes(1)
@@ -95,6 +123,9 @@ it('shows the original creation error and a manual link, then permits retry', as
   await flushPromises()
   expect(create).not.toHaveBeenCalled()
   await wrapper.get('select').setValue('7')
+  await flushPromises()
+  expect(create).not.toHaveBeenCalled()
+  await (wrapper.vm as any).acquire()
   await flushPromises()
   expect(wrapper.get('[role=alert]').text()).toContain('group limit reached')
   expect(wrapper.get('[role=alert] a').attributes('to')).toBe('/keys')
