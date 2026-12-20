@@ -36,7 +36,7 @@ func (r *channelMonitorV3Repository) SuccessCounts(ctx context.Context, groupIDs
 		SELECT ul.group_id, `+channelMonitorV2ModelSQL+`,
 		       COUNT(DISTINCT COALESCE(NULLIF(ul.request_id, ''), 'usage:' || ul.id::text))
 		FROM usage_logs ul
-		WHERE ul.group_id = ANY($1) AND ul.created_at >= $2 AND ul.created_at < $3
+		WHERE ul.group_id = ANY($1) AND ul.created_at >= $2 AND ul.created_at < $3 AND `+monitorScope("ul.group_id", channelMonitorV2ModelSQL)+`
 		  AND COALESCE(ul.request_type, 0) NOT IN (4, 6) AND `+usageLogSuccessFilterUL+`
 		GROUP BY 1, 2`, pq.Array(groupIDs), from, to)
 	if err != nil {
@@ -58,7 +58,7 @@ func (r *channelMonitorV3Repository) ClaimProbe(ctx context.Context, groupID int
 	var id int64
 	err := r.db.QueryRowContext(ctx, `
 		INSERT INTO channel_monitor_v3_probe_results (group_id, model, slot_start, slot_minutes)
-		VALUES ($1, $2, $3, $4)
+		SELECT $1::bigint, $2::text, $3, $4 WHERE `+monitorScope("$1::bigint", "$2::text")+`
 		ON CONFLICT (group_id, model, slot_start) DO NOTHING
 		RETURNING id`, groupID, model, slot, slotMinutes).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -106,7 +106,7 @@ func (r *channelMonitorV3Repository) ProbeFacts(ctx context.Context, groupIDs []
 		SELECT p.group_id, p.model, `+slot+`, p.error_category, COUNT(*),
 		       COALESCE(percentile_disc(0.5) WITHIN GROUP (ORDER BY p.latency_ms), 0)
 		FROM channel_monitor_v3_probe_results p
-		WHERE p.group_id = ANY($1) AND p.outcome <> 'running'
+		WHERE p.group_id = ANY($1) AND `+monitorScope("p.group_id", "p.model")+` AND p.outcome <> 'running'
 		  AND p.slot_start >= $2::timestamptz - INTERVAL '1 hour' AND p.slot_start < $3
 		  AND `+channelMonitorV3ProbeAtSQL+` >= $2 AND `+channelMonitorV3ProbeAtSQL+` < $3
 		GROUP BY 1, 2, 3, 4`, args...)
@@ -133,14 +133,14 @@ func (r *channelMonitorV3Repository) ProbeStats(ctx context.Context, since time.
 	rows, err := r.db.QueryContext(ctx, `
 		WITH latest AS (
 			SELECT DISTINCT ON (group_id) group_id, started_at, model, outcome, latency_ms, error_category, error_message
-			FROM channel_monitor_v3_probe_results
-			WHERE outcome <> 'running'
+			FROM channel_monitor_v3_probe_results p
+ WHERE `+monitorScope("p.group_id", "p.model")+` AND outcome <> 'running'
 			ORDER BY group_id, slot_start DESC, id DESC
 		), recent AS (
 			SELECT group_id, COUNT(*) AS probes, COUNT(*) FILTER (WHERE outcome = 'failure') AS failures,
 			       COALESCE(SUM(cost_usd), 0)::float8 AS cost
-			FROM channel_monitor_v3_probe_results
-			WHERE outcome <> 'running' AND started_at >= $1
+			FROM channel_monitor_v3_probe_results p
+ WHERE `+monitorScope("p.group_id", "p.model")+` AND outcome <> 'running' AND started_at >= $1
 			GROUP BY group_id
 		)
 		SELECT l.group_id, COALESCE(r.probes, 0), COALESCE(r.failures, 0), COALESCE(r.cost, 0),

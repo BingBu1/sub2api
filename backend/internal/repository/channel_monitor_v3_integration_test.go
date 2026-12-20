@@ -107,8 +107,10 @@ func TestChannelMonitorV3RepositoryReadsPassiveFacts(t *testing.T) {
 	group := mustCreateGroup(t, client, &service.Group{Name: "v3-facts-" + uuid.NewString(), Platform: service.PlatformOpenAI})
 	other := mustCreateGroup(t, client, &service.Group{Name: "v3-other-" + uuid.NewString(), Platform: service.PlatformOpenAI})
 	ids := []any{group.ID, other.ID}
+	_, err := integrationDB.ExecContext(ctx, "INSERT INTO channel_monitor_v3_components(name,group_id,model,enabled) VALUES ('window',$1,'',true)", group.ID)
+	require.NoError(t, err)
 	t.Cleanup(func() {
-		for _, table := range []string{"channel_monitor_v2_metrics_1m", "channel_monitor_v2_error_metrics_1m", "channel_monitor_v2_latency_histograms_1m",
+		for _, table := range []string{"channel_monitor_v3_components", "channel_monitor_v2_metrics_1m", "channel_monitor_v2_error_metrics_1m", "channel_monitor_v2_latency_histograms_1m",
 			"channel_monitor_v2_metrics_rollup", "channel_monitor_v2_error_metrics_rollup"} {
 			_, err := integrationDB.ExecContext(ctx, `DELETE FROM `+table+` WHERE group_id IN ($1, $2)`, ids...)
 			require.NoError(t, err)

@@ -1137,6 +1137,7 @@ var ProviderSet = wire.NewSet(
 	ProvideChannelMonitorV2Aggregator,
 	ProvideChannelMonitorV3Service,
 	ProvideChannelMonitorV3Prober,
+	ProvideQualityWorker,
 	NewSupportTicketService,
 	NewChannelMonitorRequestTemplateService,
 	ProvideUserPlatformQuotaUsageFlusher,
@@ -1292,4 +1293,11 @@ func ProvideContentModerationService(settings SettingRepository, repo ContentMod
 	s := NewContentModerationService(settings, repo, hashes, groups, users, proxies, invalidator, email)
 	s.cyberEvidence = cyberevidence.New(cyberevidence.NewSQLStore(db), cipher, cfg != nil && cfg.Totp.EncryptionKeyConfigured)
 	return s
+}
+
+func ProvideQualityWorker(repo ChannelMonitorV3Repository, settings *SettingService, channels *ChannelService, cfg *config.Config) *QualityWorker {
+	ctx, cancel := context.WithCancel(context.Background())
+	w := &QualityWorker{repo: repo, settings: settings, channels: channels, ctx: ctx, cancel: cancel}
+	startBackgroundService(cfg, w)
+	return w
 }

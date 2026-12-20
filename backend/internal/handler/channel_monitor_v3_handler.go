@@ -278,3 +278,32 @@ func channelMonitorV3ID(c *gin.Context) (int64, bool) {
 	}
 	return id, true
 }
+
+func (h *ChannelMonitorV3Handler) Quality(c *gin.Context) {
+	if !channelMonitorV2IsAdmin(c) {
+		response.Error(c, http.StatusForbidden, "admin required")
+		return
+	}
+	report, err := h.service.QualityReport(c.Request.Context())
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, report)
+}
+func (h *ChannelMonitorV3Handler) UpdateQuality(c *gin.Context) {
+	if !channelMonitorV2IsAdmin(c) {
+		response.Error(c, http.StatusForbidden, "admin required")
+		return
+	}
+	var rules service.QualityRules
+	if err := c.ShouldBindJSON(&rules); err != nil {
+		response.BadRequest(c, "invalid quality rules")
+		return
+	}
+	if err := h.service.SaveQualityRules(c.Request.Context(), rules); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, rules)
+}

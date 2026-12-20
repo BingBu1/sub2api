@@ -216,3 +216,12 @@ func TestChannelMonitorV3StatusMarksProbedSlotsWithoutVolumesForUsers(t *testing
 	h.Status(c)
 	require.Contains(t, recorder.Body.String(), `"probes":1`)
 }
+
+func TestChannelMonitorV3QualityRequiresAdmin(t *testing.T) {
+	h := &ChannelMonitorV3Handler{}
+	for _, action := range []gin.HandlerFunc{h.Quality, h.UpdateQuality} {
+		c, recorder := monitorV3Request("/admin/channel-monitor-v3/quality", service.RoleUser, "")
+		action(c)
+		require.Equal(t, http.StatusForbidden, recorder.Code)
+	}
+}

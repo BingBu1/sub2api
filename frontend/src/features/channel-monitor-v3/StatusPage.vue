@@ -41,6 +41,7 @@
             <div class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{{ t(`channelMonitorV3.page.availabilityRange.r${status.availability_range}`) }}</div>
           </div>
         </div>
+        <WindowMetrics :item="status.featured" />
         <StatusBar
           class="mt-4"
           size="lg"
@@ -155,6 +156,7 @@
                   </div>
                   <span class="shrink-0 tabular-nums text-gray-500 dark:text-gray-400">{{ t('channelMonitorV3.page.availabilityValue', { value: formatMonitorV3Availability(component.availability) }) }}</span>
                 </div>
+                <WindowMetrics :item="component" />
                 <StatusBar
                   class="mt-2.5"
                   :cells="component.cells"
@@ -241,6 +243,7 @@ import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
 import type { MonitorV3Cell, MonitorV3ComponentStatus, MonitorV3StatusPage } from '@/api/channelMonitorV3'
+import WindowMetrics from './WindowMetrics.vue'
 import StatusBar from './StatusBar.vue'
 import StatusDot from './StatusDot.vue'
 import {

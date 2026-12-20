@@ -181,6 +181,8 @@
         </div>
       </div>
 
+      <QualityReview :key="JSON.stringify(settings.components.map(c => [c.id, c.group_id, c.model, c.enabled, c.group_status, c.group_deleted]))" />
+
       <IdleProbeSettings
         :probe="settings.idle_probe || NO_IDLE_PROBE"
         :stats="settings.idle_probe_stats || []"
@@ -289,6 +291,7 @@ import { extractApiErrorMessage } from '@/utils/apiError'
 import { getChannelMonitorMode } from '@/utils/featureFlags'
 import { platformBadgeLightClass, platformLabel } from '@/utils/platformColors'
 import ComponentEditorDialog from './ComponentEditorDialog.vue'
+import QualityReview from './QualityReview.vue'
 import IdleProbeSettings from './IdleProbeSettings.vue'
 import IncidentsDialog from './IncidentsDialog.vue'
 import StatusPage from './StatusPage.vue'

@@ -1098,6 +1098,8 @@ func registerChannelMonitorV3Routes(admin *gin.RouterGroup, h *handler.Handlers,
 	monitor.Use(channelMonitorAdminFeatureGuard(settingService))
 	{
 		monitor.GET("/settings", h.ChannelMonitorV3.GetSettings)
+		monitor.GET("/quality", h.ChannelMonitorV3.Quality)
+		monitor.PUT("/quality/rules", h.ChannelMonitorV3.UpdateQuality)
 		monitor.PUT("/config", h.ChannelMonitorV3.UpdateConfig)
 		monitor.PUT("/idle-probe", h.ChannelMonitorV3.UpdateIdleProbe)
 		monitor.POST("/categories", h.ChannelMonitorV3.CreateCategory)
