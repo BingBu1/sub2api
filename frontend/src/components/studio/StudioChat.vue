@@ -1,5 +1,250 @@
 <template>
-  <section class="studio-workspace">
+  <section class="studio-workspace" :style="mobile ? viewport : undefined">
+    <template v-if="mobile">
+      <header class="mobile-bar">
+        <button type="button" :aria-label="t('studio.history')" @click="panel = 'drawer'"><Icon name="chatHistory" size="lg" /></button>
+        <button type="button" class="mobile-model" :aria-label="`${t('studio.settings')} · ${model} · ${groupName}`" @click="panel = 'sheet'">
+          <span><span class="truncate">{{ model || t('studio.chooseChatModel') }}</span><Icon name="chevronDown" size="sm" /></span>
+          <small class="truncate">{{ groupName }}</small>
+        </button>
+        <button type="button" class="mobile-new" :aria-label="t('studio.newChat')" :disabled="newDisabled" :aria-disabled="newDisabled" @click="startChat">
+          <Icon name="edit" size="lg" />
+        </button>
+      </header>
+
+      <div ref="transcript" class="mobile-transcript" @scroll="trackScroll">
+        <div v-if="!visible.length" class="mobile-welcome">
+          <h2>{{ t(mode === 'image' ? 'studio.imageWelcome' : 'studio.videoWelcome') }}</h2>
+          <p>{{ t('studio.mobilePreviewHint') }}</p>
+          <div>
+            <button v-for="idea in ideas" :key="idea" type="button" :disabled="busy" @click="prompt = t(`studio.${idea}Prompt`)">
+              {{ t(`studio.${idea}`) }}
+            </button>
+          </div>
+        </div>
+        <div v-else class="mobile-results">
+          <article v-for="turn in listTurns" :key="turn.id" class="mobile-turn">
+            <div class="mobile-user">
+              <div v-if="turn.references?.length" class="flex flex-wrap gap-1.5">
+                <img v-for="(src, i) in turn.references" :key="i" :src="src" :alt="`${t('studio.referenceImage')} ${i + 1}`" referrerpolicy="no-referrer" />
+              </div>
+              <p>{{ turn.prompt }}</p>
+            </div>
+            <div class="mobile-reply">
+              <div v-if="turn.status === 'sending' || turn.status === 'pending'" class="mobile-pending" :class="{ widescreen: mode === 'video' }">
+                {{ t('studio.generatingNow') }}…
+              </div>
+              <div v-else-if="turn.images?.length || turn.image" class="mobile-images" :class="{ multiple: (turn.images?.length || 0) > 1 }">
+                <img v-for="(src, i) in resultImages(turn)" :key="i" :src="src" :alt="t('studio.imageResult')" referrerpolicy="no-referrer" @load="followMedia" />
+              </div>
+              <div v-else-if="mode === 'video' && turn.task && turn.status === 'ready'" class="mobile-video widescreen">
+                <video v-if="videos[turn.id]" controls preload="metadata" :src="videos[turn.id].url" @loadedmetadata="readVideoSpec(turn.id, $event)" />
+                <button v-else type="button" :aria-label="t('studio.preview')" :disabled="checking.has(turn.id)" @click="preview(turn)"><Icon name="play" size="lg" /></button>
+                <span v-if="videoSpecs[turn.id]">{{ videoSpecs[turn.id] }}</span>
+              </div>
+              <div v-if="turn.status !== 'failed'" class="mobile-meta">
+                <span>{{ turn.model }} · {{ t(`studio.${turn.submissionState || turn.status}`) }}</span>
+                <button v-if="turn.status === 'pending'" type="button" :disabled="checking.has(turn.id)" @click="poll(turn)">{{ t('studio.poll') }}</button>
+                <a v-if="videos[turn.id]" :href="videos[turn.id].url" target="_blank" rel="noopener noreferrer"
+                  :download="videos[turn.id].extension ? `video-${turn.id}.${videos[turn.id].extension}` : undefined">
+                  {{ t(videos[turn.id].extension ? 'studio.download' : 'studio.originalVideo') }}
+                </a>
+                <a v-for="(src, i) in resultImages(turn)" :key="i" :href="src" :download="safeRemote(src) ? undefined : `image-${i + 1}`" target="_blank" rel="noopener noreferrer">
+                  {{ t(safeRemote(src) ? 'studio.openOriginalImage' : 'studio.download') }}{{ (turn.images?.length || 0) > 1 ? ` ${i + 1}` : '' }}
+                </a>
+              </div>
+              <div v-if="turn.error || turn.imageSaveFailed || turn.status === 'failed'" class="mobile-failure">
+                <p>{{ turn.imageSaveFailed ? t(turn.refunded ? 'studio.imageRefundSuccess' : 'studio.imageRefundPending') : turn.error || t('studio.failed') }}</p>
+                <button v-if="turn.status === 'failed'" type="button" :disabled="busy || removingFailed || checking.has(turn.id)" @click="requestFailedRemoval([turn])">{{ t('studio.removeRecord') }}</button>
+              </div>
+              <p v-if="turn.refunded" class="text-xs text-emerald-700 dark:text-emerald-300">{{ t('studio.refunded') }}</p>
+              <p v-if="turn.released" class="mobile-error">{{ t('studio.released') }}</p>
+              <p v-if="turn.task?.startsWith('studio-')" class="mobile-detail">{{ t('studio.submissionID') }} {{ turn.task }}</p>
+              <button v-if="turn.references?.length" type="button" class="mobile-reuse" :disabled="busy || attaching" @click="references = [...turn.references]">{{ t('studio.reuseReferences') }}</button>
+            </div>
+          </article>
+          <BatchGrid v-for="(rows, index) in batches" :key="rows[0].batch" :rows="rows" :number="index + 1" />
+        </div>
+      </div>
+
+      <form class="mobile-form" @submit.prevent="batch ? requestBatch() : send()" @dragover.prevent @drop.prevent="attachFiles($event.dataTransfer?.files)" @paste="pasteFiles">
+        <div class="mobile-capsule">
+          <div v-if="showReferences && references.length" class="chat-thumbs flex">
+            <div v-for="(src, i) in references" :key="i" class="relative">
+              <img :src="src" :alt="`${t('studio.referenceImage')} ${i + 1}`" class="object-cover" referrerpolicy="no-referrer" />
+              <button type="button" class="absolute grid place-items-center text-white" :aria-label="t('studio.clearRef')" :disabled="busy || attaching" @click="references.splice(i, 1)"><Icon name="x" /></button>
+            </div>
+          </div>
+          <div class="mobile-row">
+            <button v-if="supportsReferences" type="button" :aria-label="t(mode === 'image' ? 'studio.addImages' : 'studio.addFirstFrame')"
+              :disabled="busy || attaching || (showReferences && references.length >= referenceLimit)" @click="picker?.click()"><Icon name="plus" size="lg" /></button>
+            <input ref="picker" type="file" hidden :multiple="mode === 'image'" :accept="referenceFileTypes" @change="selectFiles" />
+            <textarea ref="input" v-model="prompt" required maxlength="12000" rows="1" class="chat-input" :class="{ 'without-attachment': !supportsReferences }"
+              :aria-label="t(batch ? 'studio.batchPrompt' : 'studio.prompt')" :placeholder="t(batch ? 'studio.batchPlaceholder' : mode === 'image' ? 'studio.emptyImage' : 'studio.emptyVideo')"
+              :disabled="busy || loading" @keydown="batch || promptKeydown($event)" />
+            <button type="submit" class="mobile-send" :disabled="batch ? !canSendBatch : !canSend" :aria-label="batch ? t('studio.batchSubmit', { count: batchLines.length, images: batchLines.length * batchImagesPerLine }) : t('studio.sendText')">
+              <span><Icon name="arrowUp" /></span>
+            </button>
+          </div>
+        </div>
+        <div v-if="seedreamImage && /[@＠]$/.test(prompt) && references.length" class="mobile-mentions">
+          <button v-for="(src, i) in references" :key="i" type="button" @click="mentionReference(i); input?.focus()">
+            <img :src="src" alt="" class="h-6 w-6 rounded object-cover" />{{ t('studio.referenceImage') }}{{ i + 1 }}
+          </button>
+        </div>
+        <p v-if="busy" role="status">{{ batchProgress ? t('studio.batchSubmitting', batchProgress) : t('studio.sending') }}</p>
+        <p v-if="batch" :class="{ 'mobile-error': batchLines.length > batchLimit }">
+          {{ t('studio.batchLines', { count: batchLines.length, limit: batchLimit }) }}
+          <span v-if="batchLines.length > batchLimit" role="alert">{{ t('studio.batchTooMany', { limit: batchLimit }) }}</span>
+        </p>
+        <p v-if="error || invalidSeedreamReference" role="alert" class="mobile-error">{{ error || t('studio.seedreamReferenceFormat') }}</p>
+        <p v-if="modelWarning" role="status">{{ t('studio.modelListError') }}</p>
+        <button type="button" class="mobile-spec" @click="panel = 'sheet'">
+          <template v-if="mode === 'video'">{{ videoMode === 'videoReference' ? t('studio.videoReference') : `${t('studio.seconds', { value: duration })} · ${resolution} · ${ratio}` }}</template>
+          <template v-else-if="geminiImage">{{ geminiSize || t('studio.automatic') }} · {{ geminiRatio || t('studio.automatic') }}</template>
+          <template v-else-if="seedreamImage">{{ seedreamRatio }} · {{ seedreamResolution }} · ×{{ seedreamCount }}</template>
+          <template v-else>{{ imageRatios[imageSize] || t('studio.automatic') }} · ×{{ imageCount }}</template>
+          <Icon name="chevronDown" size="sm" />
+        </button>
+      </form>
+
+      <DefineSettings>
+        <div class="sheet-links"><RouterLink to="/keys">{{ t('studio.manageKeys') }}</RouterLink></div>
+        <h3 class="sheet-title">{{ t('studio.model') }}</h3>
+        <div class="sheet-options">
+          <input v-if="manualModel" v-model="model" :placeholder="t('studio.modelHint')" :aria-label="t('studio.model')" :disabled="busy" />
+          <p v-else-if="!models.length">{{ t(fetchingModels ? 'studio.loading' : 'studio.noChatModel') }}</p>
+          <template v-else>
+            <button v-for="id in models" :key="id" type="button" :aria-pressed="model === id" :disabled="busy || fetchingModels" @click="model = id">
+              {{ id }}<Icon v-if="model === id" name="check" size="sm" />
+            </button>
+          </template>
+        </div>
+        <p v-if="modelWarning" role="status" class="mobile-detail">{{ t('studio.modelListError') }}</p>
+        <div v-if="key || imageCatalog" class="sheet-links">
+          <button type="button" :disabled="busy || fetchingModels" @click="modelRefresh++">{{ t(modelWarning ? 'studio.tryAgain' : 'studio.refreshModels') }}</button>
+          <button v-if="models.length" type="button" :disabled="busy" @click="toggleModel">{{ t(manualModel ? 'studio.modelList' : 'studio.manualModel') }}</button>
+        </div>
+        <template v-if="mode === 'video' && videoControls">
+          <h3 class="sheet-title">{{ t('studio.generationMode') }}</h3>
+          <div class="sheet-modes">
+            <button v-for="kind in videoModes" :key="kind" type="button" :aria-pressed="videoMode === kind" :disabled="busy" @click="videoMode = kind">{{ t(`studio.${kind}`) }}</button>
+          </div>
+          <div v-if="videoMode === 'videoReference'" class="sheet-options mt-2">
+            <label>{{ t('studio.referenceVideoURL') }}<input v-model.trim="videoURL" type="url" placeholder="https://…" required :disabled="busy" /></label>
+            <label v-if="discount">{{ t('studio.referenceSeconds') }}<input v-model.number="referenceSeconds" type="number" min="0.01" max="3600" step="any" required :disabled="busy" /></label>
+          </div>
+        </template>
+        <h3 class="sheet-title">{{ t('studio.params') }}</h3>
+        <div class="sheet-options sheet-params">
+          <template v-if="mode === 'video'">
+            <template v-if="videoControls">
+              <label>{{ t('studio.resolution') }}<select v-model="resolution" :disabled="busy"><option v-for="value in resolutions" :key="value">{{ value }}</option></select></label>
+              <label>{{ t('studio.duration') }}<select v-model.number="duration" :disabled="busy"><option v-for="value in durations" :key="value" :value="value">{{ t('studio.seconds', { value }) }}</option></select></label>
+              <label>{{ t('studio.aspectRatio') }}<select v-model="ratio" :disabled="busy"><option v-for="value in ratios" :key="value">{{ value }}</option></select></label>
+            </template>
+            <p v-else>{{ t('studio.paramsPreset') }}</p>
+          </template>
+          <template v-else-if="geminiImage">
+            <label>{{ t('studio.resolution') }}
+              <select v-model="geminiSize" :disabled="busy">
+                <option value="">{{ t('studio.automatic') }}</option>
+                <option v-for="size in ['1K', '2K', '4K']" :key="size">{{ size }}</option>
+              </select>
+            </label>
+            <label>{{ t('studio.aspectRatio') }}
+              <select v-model="geminiRatio" :disabled="busy">
+                <option value="">{{ t('studio.automatic') }}</option>
+                <option v-for="value in ['1:1', '16:9', '9:16', '4:3', '3:4']" :key="value">{{ value }}</option>
+              </select>
+            </label>
+          </template>
+          <template v-else-if="seedreamImage">
+            <label>{{ t('studio.aspectRatio') }}
+              <select v-model="seedreamRatio" :disabled="busy"><option v-for="value in ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9']" :key="value">{{ value }}</option></select>
+            </label>
+            <label>{{ t('studio.resolution') }}<select v-model="seedreamResolution" :disabled="busy"><option>1K</option><option>2K</option></select></label>
+            <label>{{ t('studio.imageCount') }}<select v-model.number="seedreamCount" :disabled="busy"><option v-for="n in 4" :key="n" :value="n">{{ n }}</option></select></label>
+          </template>
+          <template v-else-if="imageControls || !model.trim()">
+            <label>{{ t('studio.imageSize') }}
+              <select v-model="imageSize" :disabled="busy">
+                <option value="">{{ t('studio.automatic') }}</option>
+                <option v-for="(name, size) in imageRatios" :key="size" :value="size">{{ name }}</option>
+              </select>
+            </label>
+            <label v-if="gptImage || !model.trim()">{{ t('studio.quality') }}
+              <select v-model="imageQuality" :disabled="busy">
+                <option value="">{{ t('studio.automatic') }}</option>
+                <option v-for="level in ['low', 'medium', 'high']" :key="level" :value="level">{{ t(`studio.${level}`) }}</option>
+              </select>
+            </label>
+            <label>{{ t('studio.imageCount') }}<select v-model.number="imageCount" :disabled="busy"><option v-for="n in 3" :key="n" :value="n">{{ n }}</option></select></label>
+            <p v-if="!model.trim()">{{ t('studio.paramsPreset') }}</p>
+          </template>
+          <p v-else>{{ t('studio.paramsDefault') }}</p>
+          <label v-if="mode === 'image' ? !batch && reusableImage && !references.length : visible.length">
+            {{ t(mode === 'image' ? 'studio.usePrevious' : 'studio.continueVideo') }}
+            <input v-model="withContext" type="checkbox" role="switch" :disabled="busy" />
+          </label>
+        </div>
+        <div class="sheet-foot">
+          <strong>{{ t('studio.billingTitle') }}</strong>
+          <p>{{ t(mode === 'video' ? 'studio.billing' : 'studio.groupBilling') }}{{ mode === 'video' && discount ? ' ' + t('studio.estimatedVideo') : '' }}</p>
+          <p>{{ t('studio.billingLocal') }}</p>
+        </div>
+      </DefineSettings>
+
+      <!-- The picker must stay mounted while the sheet is closed: send acquires its key lazily. -->
+      <StudioGroupPicker v-if="mode === 'image'" ref="groupPicker" class="mobile-picker" :owner="owner" mode="image" :disabled="busy || loading"
+        @catalog="imageCatalog = $event" @select="selectImageKey" #default="picker">
+        <ChatMobilePanel :open="panel === 'sheet'" kind="sheet" :label="t('studio.settings')" @close="panel = null">
+          <h3 class="sheet-title">{{ t('studio.imageGroupLabel') }}</h3>
+          <div class="sheet-options" data-chat-groups>
+            <p v-if="!picker.groups.length">{{ picker.placeholder }}</p>
+            <button v-for="option in picker.groups" :key="option.id" type="button" :aria-pressed="picker.selected === option.id"
+              :disabled="busy || loading || picker.resolving" @click="picker.choose(option.id)">
+              {{ option.name }}<Icon v-if="picker.selected === option.id" name="check" size="sm" />
+            </button>
+          </div>
+          <p v-if="picker.resolving" role="status">{{ t('studio.preparingKey') }}</p>
+          <p v-if="picker.failure" class="mobile-error" role="alert">{{ picker.failure }} <button type="button" class="underline" :disabled="busy" @click="picker.retry">{{ t('studio.tryAgain') }}</button></p>
+          <MobileSettings />
+        </ChatMobilePanel>
+      </StudioGroupPicker>
+      <ChatMobilePanel v-else :open="panel === 'sheet'" kind="sheet" :label="t('studio.settings')" @close="panel = null">
+        <h3 class="sheet-title">{{ t('studio.videoKey') }}</h3>
+        <div class="sheet-options" data-chat-groups>
+          <button v-for="k in keys" :key="k.id" type="button" :aria-pressed="keyId === k.id" :disabled="busy || loading" @click="keyId = k.id">
+            {{ k.group?.name && k.group.name !== k.name ? `${k.group.name} · ${k.name}` : k.name }}<Icon v-if="keyId === k.id" name="check" size="sm" />
+          </button>
+          <p v-if="!keys.length">{{ t(loading ? 'studio.loading' : 'studio.noKey') }}</p>
+        </div>
+        <MobileSettings />
+      </ChatMobilePanel>
+
+      <ChatMobilePanel :open="panel === 'drawer'" kind="drawer" :label="t('studio.history')" @close="panel = null">
+        <div class="mobile-history">
+          <ChatMobileHistory :items="historyItems" :active="thread" :busy="busy || removingFailed" :new-disabled="newDisabled" @new="startChat"
+            @select="id => { thread = id; panel = null }" @remove="id => { deletingThread = id; panel = null }" />
+          <nav class="mobile-more" :aria-label="t('studio.more')">
+            <RouterLink to="/api-docs"><Icon name="document" />{{ t('studio.apiDocs') }}</RouterLink>
+            <RouterLink v-if="mode === 'image'" :to="batch ? '/studio/image' : '/studio/image?batch=1'">
+              <Icon name="grid" />{{ t(batch ? 'studio.singleMode' : 'studio.batchImage') }}
+            </RouterLink>
+            <RouterLink v-if="mode === 'image' && allowBatchTasks" to="/batch-image"><Icon name="clock" />{{ t('studio.batchTasks') }}</RouterLink>
+            <RouterLink to="/keys"><Icon name="key" />{{ t('studio.manageKeys') }}</RouterLink>
+            <button v-if="failedTurns.length" type="button" :disabled="busy || removingFailed || failedTurns.some(turn => checking.has(turn.id))"
+              @click="panel = null; requestFailedRemoval(failedTurns)">
+              <Icon name="trash" />{{ t('studio.clearFailed') }}<span>{{ failedTurns.length }}</span>
+            </button>
+          </nav>
+        </div>
+      </ChatMobilePanel>
+      <ConfirmDialog :show="!!deletingThread" :title="t('studio.deleteChat')" :message="t('studio.deleteHint')" :confirm-text="t('common.delete')"
+        danger @cancel="deletingThread = undefined" @confirm="deleteThread" />
+    </template>
+    <template v-else>
     <!-- 左侧：生成设置 -->
     <aside class="studio-panel studio-settings" :aria-label="t('studio.settings')">
       <form
@@ -406,6 +651,8 @@
       </div>
     </div>
 
+    </template>
+
     <ConfirmDialog
       :show="confirmBatch"
       :title="t('studio.batchImage')"
@@ -431,6 +678,10 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { createReusableTemplate, useEventListener, useMediaQuery, useResizeObserver } from '@vueuse/core'
+import Icon from '@/components/icons/Icon.vue'
+import ChatMobilePanel from './ChatMobilePanel.vue'
+import ChatMobileHistory from './ChatMobileHistory.vue'
 import { onBeforeRouteLeave, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { list } from '@/api/keys'
@@ -441,7 +692,7 @@ import BatchGrid from './BatchGrid.vue'
 import StudioGroupPicker from './StudioGroupPicker.vue'
 import { initialModel, studioModelMatches, type StudioGroup } from './studioGroup'
 import { checkImage, checkVideo, generateImage, isGeminiRequest, runBatchImage, isGrokVideo, isSeedance, isSeedreamImage, isSeedreamReference, listModels, loadVideo, submitSeedreamImage, submitVideo, uploadedImage, videoReference } from './gateway'
-const props = defineProps<{ owner: number; mode: Mode; batch?: boolean }>()
+const props = defineProps<{ owner: number; mode: Mode; batch?: boolean; allowBatchTasks?: boolean }>()
 const route = useRoute(),
   { t } = useI18n()
 const groupPicker = ref<InstanceType<typeof StudioGroupPicker>>()
@@ -581,6 +832,113 @@ function promptKeydown(event: KeyboardEvent) {
 }
 const videos = ref<Record<string, { url: string; extension?: string }>>({}),
   checking = ref(new Set<string>())
+// Mobile presentation only. The desktop form and mobile composer share the same draft and actions.
+const desktop = useMediaQuery('(min-width: 1024px)')
+const mobile = computed(() => !desktop.value)
+const [DefineSettings, MobileSettings] = createReusableTemplate()
+const panel = ref<'drawer' | 'sheet' | null>(null)
+const input = ref<HTMLTextAreaElement>()
+const viewport = ref<Record<string, string>>({})
+const groupName = computed(() => imageCatalog.value?.name || key.value?.group?.name || key.value?.name ||
+  t(props.mode === 'image' ? 'studio.selectImageGroup' : 'studio.selectModelGroup'))
+const imageRatios: Record<string, string> = { '1024x1024': '1:1', '1536x1024': '3:2', '1024x1536': '2:3' }
+const resultImages = (turn: Turn) => turn.images || (turn.image ? [turn.image] : [])
+const newDisabled = computed(() => busy.value || !visible.value.length)
+const created = new Map<string, number>()
+// readItems supplies timestamps for stored turns; new batches append several at once.
+watch(() => turns.value.length, (count, previous) => {
+  for (let i = previous; i < count; i++) {
+    const id = turns.value[i].id
+    if (!created.has(id)) created.set(id, Date.now())
+  }
+})
+const historyItems = computed(() => {
+  const first = new Map<string, Turn>()
+  for (const turn of turns.value) if (!first.has(turn.thread)) first.set(turn.thread, turn)
+  return Array.from(first, ([id, turn]) => ({
+    id, title: turn.prompt.slice(0, 32) || t('studio.newChatName'), at: created.get(turn.id) ?? 0
+  })).reverse()
+})
+async function startChat() {
+  if (newDisabled.value) return
+  panel.value = null
+  newThread()
+  await nextTick()
+  if (transcript.value) transcript.value.scrollTop = 0
+  input.value?.focus({ preventScroll: true })
+}
+const deletingThread = ref<string>()
+async function deleteThread() {
+  const id = deletingThread.value
+  deletingThread.value = undefined
+  if (!id || busy.value || removingFailed.value) return
+  const rows = turns.value.filter(turn => turn.thread === id)
+  if (rows.some(turn => checking.value.has(turn.id))) {
+    error.value = t('studio.mobileChecking')
+    return
+  }
+  removingFailed.value = true
+  error.value = ''
+  try {
+    await removeItems(props.owner, props.mode, rows.map(turn => turn.id))
+    for (const turn of rows) {
+      const url = videos.value[turn.id]?.url
+      if (url?.startsWith('blob:')) URL.revokeObjectURL(url)
+      delete videos.value[turn.id]
+      delete videoSpecs.value[turn.id]
+      created.delete(turn.id)
+    }
+    turns.value = turns.value.filter(turn => turn.thread !== id)
+    if (thread.value === id) newThread()
+  } catch {
+    error.value = t('studio.storageError')
+  } finally {
+    removingFailed.value = false
+  }
+}
+// Turn does not persist video settings. Never label an old result with today's draft settings.
+const videoSpecs = ref<Record<string, string>>({})
+watch(() => turns.value.at(-1), turn => {
+  if (turn?.status === 'sending' && props.mode === 'video' && videoControls.value) {
+    videoSpecs.value[turn.id] = `${t('studio.seconds', { value: duration.value })} · ${resolution.value}`
+  }
+})
+function readVideoSpec(id: string, event: Event) {
+  const video = event.target as HTMLVideoElement
+  const size = Math.min(video.videoWidth, video.videoHeight)
+  if (size && Number.isFinite(video.duration)) {
+    videoSpecs.value[id] = `${t('studio.seconds', { value: Math.round(video.duration * 10) / 10 })} · ${size}p`
+  }
+}
+function followMedia() {
+  const el = transcript.value
+  if (mobile.value && following && el) el.scrollTop = el.scrollHeight
+}
+function resizeInput() {
+  const el = input.value
+  if (!el) return
+  el.style.height = ''
+  if (prompt.value) el.style.height = `${el.scrollHeight}px`
+}
+function measureViewport() {
+  if (!mobile.value) return
+  const vv = window.visualViewport
+  if (vv?.scale === 1) viewport.value = { '--chat-height': `${vv.height}px`, '--chat-top': `${vv.offsetTop}px` }
+  resizeInput()
+}
+// Close only after navigation commits; closing on click can pop the new batch route.
+watch(() => props.batch, () => { panel.value = null })
+watch(mobile, () => {
+  panel.value = null
+  deletingThread.value = undefined
+  measureViewport()
+}, { flush: 'post' })
+watch(prompt, resizeInput, { flush: 'post' })
+useEventListener(window.visualViewport, 'resize', measureViewport)
+useEventListener(window.visualViewport, 'scroll', measureViewport)
+useResizeObserver(transcript, followMedia)
+onMounted(measureViewport)
+
 const lifetime = new AbortController()
 let timer: ReturnType<typeof setInterval> | undefined
 const message = (e: unknown) => (e instanceof Error ? e.message : t('studio.error'))
@@ -620,14 +978,16 @@ watch(thread, () => {
   withContext.value = true
   following = true
 })
-watch([key, modelRefresh, imageCatalog], async ([selected, , catalog], [previous], cleanup) => {
+watch([key, modelRefresh, imageCatalog], async ([selected, refresh, catalog], [previous, lastRefresh, lastCatalog], cleanup) => {
+  // Resolving a key on the first mobile send isn't a change of catalog or model.
+  if (mobile.value && catalog && catalog === lastCatalog && refresh === lastRefresh && selected) return
   const request = new AbortController()
   cleanup(() => request.abort())
   const current = previous?.id === selected?.id ? model.value : ''
   models.value = []
   model.value = current
   modelWarning.value = false
-  fetchingModels.value = !!selected
+  fetchingModels.value = !!selected && !(mobile.value && catalog)
   manualModel.value = false
   if (catalog) {
     models.value = catalog.catalogModels
@@ -663,7 +1023,7 @@ async function save(turn: Turn) {
 }
 onMounted(async () => {
   try {
-    turns.value = (await readItems<Turn>(props.owner, props.mode)) || []
+    turns.value = (await readItems<Turn>(props.owner, props.mode, created)) || []
     const requested = route.query.thread
     thread.value =
       turns.value.find((turn) => turn.thread === requested)?.thread ||
@@ -1703,3 +2063,5 @@ async function preview(turn: Turn) {
   }
 }
 </style>
+<style scoped src="./chatMobile.css"></style>
+<style scoped src="./studioMobile.css"></style>
