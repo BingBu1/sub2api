@@ -48,25 +48,34 @@ export async function studioGroups(mode: StudioMode): Promise<StudioGroup[]> {
 }
 
 // Keep only in-flight work, never a cached key. Re-check on each selection so
-// deleting, renaming or disabling the Studio key takes effect on the next visit.
+// deleting or disabling the key takes effect on the next visit. An existing
+// active key for the selected group is usable regardless of its display name;
+// the fixed Studio name is only used when we really need to create a key.
 const pending = new Map<string, Promise<ApiKey>>()
 export function resolveStudioKey(owner: number, group: Group, currentOwner: () => number | undefined) {
   const lock = 'zip-studio:' + owner + ':' + group.id
   const existing = pending.get(lock)
   if (existing) return existing
+  const matchesGroup = (key: ApiKey) => key.group_id === group.id || (key.group_ids || []).includes(group.id)
   const matches = (key: ApiKey) => key.user_id === owner && key.status === 'active' &&
-    key.group_id === group.id && key.name === studioKeyName && !!key.key
+    matchesGroup(key) && !!key.key
   const resolve = async (): Promise<ApiKey> => {
+    let fallback: ApiKey | undefined
     for (let page = 1; ; page++) {
       if (currentOwner() !== owner) throw new DOMException('Session changed', 'AbortError')
       const data = await list(page, 100, { status: 'active', group_id: group.id })
       const found = data.items.find(matches)
-      if (found) return found
+      if (found && !fallback) fallback = found
+      const studioKey = data.items.find(key => matches(key) && key.name === studioKeyName)
+      // Prefer the marked Studio key when several usable keys exist, but keep
+      // scanning pages so a later page cannot cause another key to be created.
+      if (studioKey) return studioKey
       if (page >= data.pages || !data.items.length) break
     }
+    if (fallback) return fallback
     if (currentOwner() !== owner) throw new DOMException('Session changed', 'AbortError')
     const key = await create(studioKeyName, group.id)
-    if (!matches(key)) throw new Error()
+    if (!matches(key)) throw new Error('Created API key is not usable for this group')
     return key
   }
   // In supporting browsers serialize the lookup + creation across tabs too.
