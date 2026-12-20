@@ -1,7 +1,7 @@
 <template>
   <AppLayout>
     <main v-if="auth.user" :key="auth.user.id" class="studio-page mx-auto max-w-screen-2xl">
-      <header class="studio-hero">
+      <header class="studio-hero" :class="{ 'studio-media-hero': mode !== 'canvas' }">
         <div class="studio-hero-brand">
           <p class="studio-hero-eyebrow">{{ t(`studio.hero.${mode}.eyebrow`) }}</p>
           <h1 class="studio-hero-title">
@@ -35,7 +35,7 @@
         </div>
       </header>
       <StudioCanvas v-if="mode === 'canvas'" :owner="auth.user.id" />
-      <StudioChat v-else :key="mode" :owner="auth.user.id" :mode="mode" :batch="batch" />
+      <StudioChat v-else :key="mode" :owner="auth.user.id" :mode="mode" :batch="batch" :allow-batch-tasks="canUseBatchImage && !auth.isSimpleMode" />
     </main>
   </AppLayout>
 </template>
@@ -67,6 +67,9 @@ const engines = computed(
 onMounted(() => void refreshBatchImageAccess())
 </script>
 <style scoped>
+@media (width < 1024px) {
+  .studio-hero.studio-media-hero { display: none; }
+}
 .studio-page {
   --studio-ink: #14213d;
   display: grid;

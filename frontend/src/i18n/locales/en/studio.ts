@@ -1,4 +1,9 @@
 export default {
+  mobilePreviewHint: 'Write a description and tap send — results appear here.',
+  removeRecord: 'Remove record',
+  more: 'More',
+  generationMode: 'Generation mode',
+  mobileChecking: 'Checking task status. Please try deleting this chat again in a moment.',
   usedReferences: 'References used',
   reuseReferences: 'Use again',
   missingReference: 'Attach the referenced image before generating.',

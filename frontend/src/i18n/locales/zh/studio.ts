@@ -1,4 +1,9 @@
 export default {
+  mobilePreviewHint: '写好描述，点右下角发送，结果会出现在这里。',
+  removeRecord: '删除记录',
+  more: '更多',
+  generationMode: '生成方式',
+  mobileChecking: '正在查询任务状态，请稍后再删除对话。',
   usedReferences: '本轮参考图',
   reuseReferences: '再次使用',
   missingReference: '请先添加对应编号的参考图，再生成。',
