@@ -47,6 +47,20 @@ describe('EndpointPopover', () => {
     expect(wrapper.find('[role="radiogroup"]').exists()).toBe(false)
   })
 
+  it('在面板内移动焦点保留展开，移出焦点或点击外部收起', async () => {
+    const wrapper = render()
+    const toggle = wrapper.get('.toggle')
+    await toggle.trigger('click')
+    await toggle.trigger('focusout', { relatedTarget: wrapper.get('.test').element })
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    await wrapper.get('.test').trigger('focusout', { relatedTarget: document.body })
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    await toggle.trigger('click')
+    document.body.click()
+    await flushPromises()
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+  })
+
   it('点击地址复制，成功反馈 1.3 秒且不展开', async () => {
     vi.useFakeTimers()
     const wrapper = render([], base.slice(0, -1))
