@@ -783,10 +783,14 @@ function buildEmailSuffixNotAllowedMessage(): string {
 }
 
 function buildRegistrationErrorMessage(error: unknown, fallback: string): string {
-  if (extractApiErrorCode(error) === 'EMAIL_ALIAS_NOT_ALLOWED') {
+  const code = extractApiErrorCode(error)
+  if (code === 'REGISTRATION_IP_LIMIT') {
+    return t('auth.registrationIPLimit')
+  }
+  if (code === 'EMAIL_ALIAS_NOT_ALLOWED') {
     return t('auth.emailAliasNotAllowed')
   }
-  if (extractApiErrorCode(error) === 'EMAIL_DOMAIN_REGISTRATION_LIMIT') {
+  if (code === 'EMAIL_DOMAIN_REGISTRATION_LIMIT') {
     return t('auth.emailDomainRegistrationLimit')
   }
   return buildAuthErrorMessage(error, { fallback })

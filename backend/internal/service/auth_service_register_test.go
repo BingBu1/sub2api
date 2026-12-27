@@ -616,6 +616,9 @@ func TestAuthService_Register_IPQuotaErrorIsPreserved(t *testing.T) {
 
 	token, user, err := svc.Register(context.Background(), "user@example.com", "password")
 	require.ErrorIs(t, err, ErrRegistrationIPLimit)
+	require.Equal(t, 403, infraerrors.Code(err))
+	require.Equal(t, "REGISTRATION_IP_LIMIT", infraerrors.Reason(err))
+	require.Contains(t, infraerrors.Message(err), "3 accounts per day")
 	require.Empty(t, token)
 	require.Nil(t, user)
 }

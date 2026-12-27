@@ -64,6 +64,9 @@ vi.mock('vue-i18n', () => ({
       if (key === 'auth.accountCreatedSuccess') {
         return `Account created for ${params?.siteName ?? 'Sub2API'}`
       }
+      if (key === 'auth.registrationIPLimit') {
+        return '当前网络今天注册的账号已达上限，请明天再试，或联系客服。'
+      }
       if (key === 'auth.emailAliasNotAllowed') {
         return '不支持使用邮箱别名注册，请去掉 Gmail 用户名中的点号、+标签或域名末尾的点号后重试。'
       }
@@ -423,7 +426,10 @@ describe('EmailVerifyView', () => {
     )
   })
 
-  it('shows the localized domain quota message when verified registration is rejected', async () => {
+  it.each([
+    ['EMAIL_DOMAIN_REGISTRATION_LIMIT', '该邮箱域名无法注册新账户。请使用主流邮箱注册；如需使用企业邮箱，请联系客服添加域名白名单。'],
+    ['REGISTRATION_IP_LIMIT', '当前网络今天注册的账号已达上限，请明天再试，或联系客服。']
+  ])('localizes %s when verified registration is rejected', async (reason, expected) => {
     getPublicSettingsMock.mockResolvedValue({
       turnstile_enabled: false,
       turnstile_site_key: '',
@@ -439,7 +445,7 @@ describe('EmailVerifyView', () => {
       })
     )
     registerMock.mockRejectedValueOnce({
-      reason: 'EMAIL_DOMAIN_REGISTRATION_LIMIT',
+      reason,
       message: 'raw backend message',
     })
 
@@ -460,9 +466,7 @@ describe('EmailVerifyView', () => {
     await flushPromises()
 
     expect(registerMock).toHaveBeenCalled()
-    expect(showErrorMock).toHaveBeenLastCalledWith(
-      '该邮箱域名无法注册新账户。请使用主流邮箱注册；如需使用企业邮箱，请联系客服添加域名白名单。'
-    )
+    expect(showErrorMock).toHaveBeenLastCalledWith(expected)
   })
 
   // 域名限量注册开关默认关闭：恢复 PR5423 之前的客户端白名单预检，非白名单域名不发送验证码。
