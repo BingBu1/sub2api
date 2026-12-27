@@ -28,6 +28,12 @@ import (
 	entsql "entgo.io/ent/dialect/sql"
 )
 
+var registrationQuotaLocation = time.FixedZone("CST", 8*60*60)
+
+func registrationQuotaDate(now time.Time) string {
+	return now.In(registrationQuotaLocation).Format(time.DateOnly)
+}
+
 type userRepository struct {
 	client *dbent.Client
 	sql    sqlExecutor
@@ -148,10 +154,12 @@ func (r *userRepository) create(ctx context.Context, userIn *service.User, guard
 		// Atomic UPSERT serializes concurrent signups across instances. Using
 		// txClient also covers injected transaction clients without a Tx context.
 		result, err := txClient.ExecContext(txCtx, `
-INSERT INTO registration_ip_quotas (ip_hash, account_count) VALUES ($1, 1)
-ON CONFLICT (ip_hash) DO UPDATE
-SET account_count = registration_ip_quotas.account_count + 1
-WHERE registration_ip_quotas.account_count < 2`, key)
+INSERT INTO registration_ip_daily_quotas (ip_hash, quota_date, account_count)
+VALUES ($1, $2, 1)
+ON CONFLICT (ip_hash, quota_date) DO UPDATE
+SET account_count = registration_ip_daily_quotas.account_count + 1,
+    updated_at = NOW()
+WHERE registration_ip_daily_quotas.account_count < 3`, key, registrationQuotaDate(time.Now()))
 		if err != nil {
 			return fmt.Errorf("claim registration IP quota: %w", err)
 		}

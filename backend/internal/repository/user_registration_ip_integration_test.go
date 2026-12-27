@@ -50,15 +50,37 @@ func (s *UserRepoSuite) TestRegistrationIPConcurrentAcrossCreatePaths() {
 			s.Require().NoError(err)
 		}
 	}
-	s.Require().Equal(2, created)
-	s.Require().Equal(attempts-2, limited)
+	s.Require().Equal(3, created)
+	s.Require().Equal(attempts-3, limited)
 	count, err := s.client.User.Query().Count(s.ctx)
 	s.Require().NoError(err)
-	s.Require().Equal(2, count, "quota losers must not leave users behind")
+	s.Require().Equal(3, count, "quota losers must not leave users behind")
 	var quota int
-	err = integrationDB.QueryRowContext(s.ctx, "SELECT account_count FROM registration_ip_quotas WHERE ip_hash = $1", authguard.IPKey("192.0.2.10")).Scan(&quota)
+	err = integrationDB.QueryRowContext(s.ctx, "SELECT account_count FROM registration_ip_daily_quotas WHERE ip_hash = $1", authguard.IPKey("192.0.2.10")).Scan(&quota)
 	s.Require().NoError(err)
-	s.Require().Equal(2, quota)
+	s.Require().Equal(3, quota)
+}
+
+func (s *UserRepoSuite) TestRegistrationIPDailyReset() {
+	const ip = "192.0.2.30"
+	ctx := authguard.WithRegistrationIP(s.ctx, ip)
+	now := time.Now()
+	key := authguard.IPKey(ip)
+	_, err := integrationDB.ExecContext(ctx, `
+INSERT INTO registration_ip_daily_quotas (ip_hash, quota_date, account_count)
+VALUES ($1, $2, 3)`, key, registrationQuotaDate(now.Add(-24*time.Hour)))
+	s.Require().NoError(err)
+
+	for i := 1; i <= 3; i++ {
+		s.Require().NoError(s.repo.Create(ctx, registrationIPTestUser(fmt.Sprintf("today%d@example.com", i))))
+	}
+	s.Require().ErrorIs(s.repo.Create(ctx, registrationIPTestUser("today4@example.com")), service.ErrRegistrationIPLimit)
+	var count int
+	err = integrationDB.QueryRowContext(ctx, `
+SELECT account_count FROM registration_ip_daily_quotas
+WHERE ip_hash = $1 AND quota_date = $2`, key, registrationQuotaDate(now)).Scan(&count)
+	s.Require().NoError(err)
+	s.Require().Equal(3, count)
 }
 
 func (s *UserRepoSuite) TestRegistrationIPRollbackAndDeletion() {
@@ -74,8 +96,9 @@ func (s *UserRepoSuite) TestRegistrationIPRollbackAndDeletion() {
 	s.Require().NoError(s.repo.Create(ctx, first))
 	s.Require().ErrorIs(s.repo.Create(ctx, registrationIPTestUser(first.Email)), service.ErrEmailExists)
 	s.Require().NoError(s.repo.Create(ctx, registrationIPTestUser("second@example.com")))
+	s.Require().NoError(s.repo.Create(ctx, registrationIPTestUser("third@example.com")))
 	s.Require().NoError(s.repo.Delete(s.ctx, first.ID))
-	s.Require().ErrorIs(s.repo.Create(ctx, registrationIPTestUser("third@example.com")), service.ErrRegistrationIPLimit, "deletion must not refund lifetime quota")
+	s.Require().ErrorIs(s.repo.Create(ctx, registrationIPTestUser("fourth@example.com")), service.ErrRegistrationIPLimit, "deletion must not refund today's quota")
 	s.Require().NoError(s.repo.Create(s.ctx, registrationIPTestUser("admin-created@example.com")), "admin creation has no public signup marker")
 	otherIP := authguard.WithRegistrationIP(s.ctx, "192.0.2.21")
 	s.Require().NoError(s.repo.Create(otherIP, registrationIPTestUser("other-ip@example.com")))
@@ -93,7 +116,7 @@ func (s *UserRepoSuite) TestRegistrationIPInjectedTransactionAndInvalidIP() {
 	s.Require().NoError(tx.Rollback())
 
 	var count int
-	err = integrationDB.QueryRowContext(s.ctx, "SELECT COUNT(*) FROM registration_ip_quotas WHERE ip_hash = $1", authguard.IPKey("2001:db8::1")).Scan(&count)
+	err = integrationDB.QueryRowContext(s.ctx, "SELECT COUNT(*) FROM registration_ip_daily_quotas WHERE ip_hash = $1", authguard.IPKey("2001:db8::1")).Scan(&count)
 	s.Require().NoError(err)
 	s.Require().Zero(count)
 	ctx = authguard.WithRegistrationIP(s.ctx, "invalid")
@@ -105,11 +128,13 @@ func (s *UserRepoSuite) TestRegistrationIPv6PrefixQuotaAndTimestamp() {
 	rotated := authguard.WithRegistrationIP(s.ctx, "2001:db8:2::abcd")
 	s.Require().NoError(s.repo.Create(first, registrationIPTestUser("ipv6-first@example.com")))
 	s.Require().NoError(s.repo.Create(rotated, registrationIPTestUser("ipv6-second@example.com")))
-	s.Require().ErrorIs(s.repo.Create(rotated, registrationIPTestUser("ipv6-third@example.com")), service.ErrRegistrationIPLimit)
+	s.Require().NoError(s.repo.Create(rotated, registrationIPTestUser("ipv6-third@example.com")))
+	s.Require().ErrorIs(s.repo.Create(first, registrationIPTestUser("ipv6-fourth@example.com")), service.ErrRegistrationIPLimit)
 	otherPrefix := authguard.WithRegistrationIP(s.ctx, "2001:db8:2:1::1")
 	s.Require().NoError(s.repo.Create(otherPrefix, registrationIPTestUser("ipv6-independent@example.com")))
-	var createdAt time.Time
-	err := integrationDB.QueryRowContext(s.ctx, "SELECT created_at FROM registration_ip_quotas WHERE ip_hash = $1", authguard.IPKey("2001:db8:2::1")).Scan(&createdAt)
+	var createdAt, updatedAt time.Time
+	err := integrationDB.QueryRowContext(s.ctx, "SELECT created_at, updated_at FROM registration_ip_daily_quotas WHERE ip_hash = $1", authguard.IPKey("2001:db8:2::1")).Scan(&createdAt, &updatedAt)
 	s.Require().NoError(err)
-	s.Require().False(createdAt.IsZero(), "quota age is observable but never used to refund signup slots")
+	s.Require().False(createdAt.IsZero())
+	s.Require().True(updatedAt.After(createdAt))
 }

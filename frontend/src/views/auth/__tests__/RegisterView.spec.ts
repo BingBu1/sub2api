@@ -54,6 +54,7 @@ vi.mock('vue-i18n', () => ({
   useI18n: () => ({
     t: (key: string) => ({
       'auth.emailDomainRegistrationLimit': '该邮箱域名无法注册新账户。请使用主流邮箱注册；如需使用企业邮箱，请联系客服添加域名白名单。',
+      'auth.registrationIPLimit': '当前网络今天注册的账号已达上限，请明天再试，或联系客服。',
       'auth.emailAliasNotAllowed': '不支持使用邮箱别名注册，请去掉 Gmail 用户名中的点号、+标签或域名末尾的点号后重试。'
     } as Record<string, string>)[key] ?? key,
     locale: { value: 'en' }
@@ -258,7 +259,10 @@ describe('RegisterView', () => {
     expect(showErrorMock).not.toHaveBeenCalled()
   })
 
-  it('shows the localized registration domain quota message returned by the backend', async () => {
+  it.each([
+    ['EMAIL_DOMAIN_REGISTRATION_LIMIT', '该邮箱域名无法注册新账户。请使用主流邮箱注册；如需使用企业邮箱，请联系客服添加域名白名单。'],
+    ['REGISTRATION_IP_LIMIT', '当前网络今天注册的账号已达上限，请明天再试，或联系客服。']
+  ])('localizes %s when registration is rejected', async (reason, expected) => {
     getPublicSettingsMock.mockResolvedValueOnce({
       ...publicSettings,
       turnstile_enabled: false,
@@ -266,7 +270,7 @@ describe('RegisterView', () => {
       registration_email_domain_quota_enabled: true
     })
     registerMock.mockRejectedValueOnce({
-      reason: 'EMAIL_DOMAIN_REGISTRATION_LIMIT',
+      reason,
       message: 'raw backend message'
     })
 
@@ -278,9 +282,7 @@ describe('RegisterView', () => {
     await wrapper.get('form').trigger('submit.prevent')
     await flushPromises()
 
-    expect(showErrorMock).toHaveBeenCalledWith(
-      '该邮箱域名无法注册新账户。请使用主流邮箱注册；如需使用企业邮箱，请联系客服添加域名白名单。'
-    )
+    expect(showErrorMock).toHaveBeenCalledWith(expected)
   })
 
   it('shows the localized email alias rejection message returned by the backend', async () => {
