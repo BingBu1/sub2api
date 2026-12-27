@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, useId } from 'vue'
+import { onClickOutside } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import { useClipboard } from '@/composables/useClipboard'
@@ -14,6 +15,7 @@ const props = defineProps<{
 const { t } = useI18n()
 const { copyToClipboard } = useClipboard()
 const panelId = useId()
+const picker = ref<HTMLElement>()
 const toggle = ref<HTMLButtonElement>()
 const open = ref(false)
 const withV1 = ref(false)
@@ -78,6 +80,14 @@ async function copy(url: string, id: string) {
 }
 onBeforeUnmount(() => window.clearTimeout(resetTimer))
 
+onClickOutside(picker, () => { open.value = false })
+
+function onFocusOut(event: FocusEvent) {
+  if (event.relatedTarget instanceof Node && !picker.value?.contains(event.relatedTarget)) {
+    open.value = false
+  }
+}
+
 function close() {
   open.value = false
   toggle.value?.focus()
@@ -85,7 +95,7 @@ function close() {
 </script>
 
 <template>
-  <div v-if="entries.length" class="endpoint-picker" @keydown.esc="close">
+  <div v-if="entries.length" ref="picker" class="endpoint-picker" @keydown.esc="close" @focusout="onFocusOut">
     <div class="endpoint-bar" :class="{ expanded: open }" @click="open = !open">
       <span class="bar-label">{{ t('keys.endpoints.baseUrlTitle') }}</span>
       <span class="tag bar-tag" :title="current?.name">
@@ -216,7 +226,7 @@ function close() {
 <style scoped>
 .endpoint-picker {
   container-type: inline-size;
-  @apply min-w-0 text-[12.5px] text-gray-900 dark:text-gray-100;
+  @apply relative z-20 min-w-0 text-[12.5px] text-gray-900 dark:text-gray-100;
 }
 button:focus-visible, .option:has(input:focus-visible) {
   @apply outline outline-2 outline-offset-2 outline-primary-500 dark:outline-primary-300;
@@ -270,7 +280,7 @@ button:focus-visible, .option:has(input:focus-visible) {
   @apply rotate-180;
 }
 .endpoint-panel {
-  @apply mt-2 w-[420px] rounded-xl border border-gray-200 bg-white dark:border-dark-700 dark:bg-dark-800;
+  @apply absolute left-0 top-full mt-2 w-[420px] rounded-xl border border-gray-200 bg-white dark:border-dark-700 dark:bg-dark-800;
   max-width: calc(100% - 44px);
   box-shadow: 0 14px 36px -20px rgb(15 23 42 / .35), 0 2px 6px -2px rgb(15 23 42 / .08);
 }
@@ -294,7 +304,7 @@ button:focus-visible, .option:has(input:focus-visible) {
   max-height: 42vh;
 }
 @media (min-width: 1024px) {
-  .options { max-height: min(36vh, calc(100vh - 650px)); }
+  .options { max-height: clamp(84px, 100dvh - 420px, 42vh); }
 }
 .option {
   @apply relative grid items-start gap-x-2 rounded-lg px-2 pb-[9px] pt-2;
@@ -360,16 +370,6 @@ button:focus-visible, .option:has(input:focus-visible) {
 }
 .spinner {
   @apply h-3 w-3 rounded-full border-2 border-white/40 border-t-white motion-safe:animate-spin;
-}
-/* Leave space for key actions below the fixed filter area on shorter desktops. */
-@media (min-width: 1024px) and (max-height: 875px) {
-  .options { max-height: 110px; }
-  .option { padding-block: 3px; }
-  .track { margin-top: 3px; }
-  .option-url { margin-top: 0; }
-}
-@media (min-width: 1024px) and (max-height: 735px) {
-  .options { max-height: 57px; }
 }
 @container (max-width: 620px) {
   .endpoint-bar {
