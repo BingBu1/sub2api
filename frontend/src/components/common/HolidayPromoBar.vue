@@ -21,7 +21,7 @@ import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 
 const props = defineProps<{ variant: 'guest' | 'user' }>()
-const PROMO_START = new Date('2026-12-29T00:00:00+08:00').getTime()
+const PROMO_START = new Date('2026-12-28T00:00:00+08:00').getTime()
 const PROMO_END = new Date('2027-01-11T23:59:59+08:00').getTime()
 const DISMISSED_KEY = 'zipkiwi.newyear.promo.dismissed.2027'
 const now = ref<number | null>(null)
