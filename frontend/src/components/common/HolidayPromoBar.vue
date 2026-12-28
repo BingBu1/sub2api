@@ -43,8 +43,8 @@ function dismiss() {
 
 <style scoped>
 .holiday-promo-bar { position: relative; z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; padding: 6px 16px; color: #fff; font-size: 12.5px; line-height: 1.35; }
-.holiday-promo-bar--guest { background: linear-gradient(100deg, #b42318, #d92d20); }
-.holiday-promo-bar--user { background: #14213d; }
+.holiday-promo-bar--guest,
+.holiday-promo-bar--user { background: linear-gradient(100deg, #b42318, #d92d20); }
 .holiday-promo-bar__text { min-width: 0; }
 .holiday-promo-bar__actions { display: flex; flex-shrink: 0; align-items: center; gap: 10px; }
 .holiday-promo-bar__cta { border-radius: 999px; background: rgba(255,255,255,.16); padding: 4px 10px; color: #fff; font-weight: 700; text-decoration: none; white-space: nowrap; }
