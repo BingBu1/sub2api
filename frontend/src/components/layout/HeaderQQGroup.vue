@@ -37,9 +37,10 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import { useClipboard } from '@/composables/useClipboard'
+import { QQ_GROUP_JOIN_URL, QQ_GROUP_NUMBER } from '@/constants/community'
 
-const groupNumber = '678277929'
-const joinUrl = `mqqapi://card/show_pslcard?src_type=internal&version=1&uin=${groupNumber}&card_type=group&source=qrcode`
+const groupNumber = QQ_GROUP_NUMBER
+const joinUrl = QQ_GROUP_JOIN_URL
 const { t } = useI18n()
 const entryLabel = computed(() => `${t('common.qqGroupGift')} · ${t('common.qqGroupNumber', { number: groupNumber })}`)
 const dialog = ref<HTMLDialogElement | null>(null)

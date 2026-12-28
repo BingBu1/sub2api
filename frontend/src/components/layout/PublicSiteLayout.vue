@@ -1,5 +1,6 @@
 <template>
   <div class="public-site-layout">
+    <HolidayPromoBar variant="guest" />
     <PublicSiteHeader v-if="showHeader" ref="header" />
     <RouterView />
   </div>
@@ -11,6 +12,7 @@ import { RouterView, useRoute } from 'vue-router'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import PublicSiteHeader from './PublicSiteHeader.vue'
+import HolidayPromoBar from '@/components/common/HolidayPromoBar.vue'
 import { publicSiteKey } from './publicSiteContext'
 
 const route = useRoute()

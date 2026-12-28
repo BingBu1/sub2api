@@ -45,6 +45,7 @@ describe('recharge bonus hints on quick amounts', () => {
   const tiers = [
     { min_amount: 100, bonus_percent: 20 },
     { min_amount: 500, bonus_percent: 30 },
+    { min_amount: 350, bonus_percent: 6.5 },
   ]
 
   it('renders no badge or second line when no tiers are configured', () => {
@@ -61,9 +62,9 @@ describe('recharge bonus hints on quick amounts', () => {
 
     expect(below.find('[data-testid="quick-amount-bonus-badge"]').exists()).toBe(false)
     expect(below.get('[data-testid="quick-amount-credited"]').text()).toContain('$50.00')
-    expect(first.get('[data-testid="quick-amount-bonus-badge"]').text()).toBe('+20%')
+    expect(wrapper.findAll('[data-testid="quick-amount-bonus-badge"]')[0].text()).toBe('payment.rechargeBonus.giftBadge $20')
     expect(first.get('[data-testid="quick-amount-credited"]').text()).toContain('$120.00')
-    expect(second.get('[data-testid="quick-amount-bonus-badge"]').text()).toBe('+30%')
+    expect(wrapper.findAll('[data-testid="quick-amount-bonus-badge"]')[1].text()).toBe('payment.rechargeBonus.giftBadge $150')
     expect(second.get('[data-testid="quick-amount-credited"]').text()).toContain('$650.00')
   })
 
@@ -72,9 +73,18 @@ describe('recharge bonus hints on quick amounts', () => {
       props: { modelValue: null, amounts: [1000], bonusTiers: tiers, multiplier: 0.14 },
     })
     const button = wrapper.get('[data-testid="quick-amount-1000"]')
-    expect(button.get('[data-testid="quick-amount-bonus-badge"]').text()).toBe('+30%')
+    expect(wrapper.get('[data-testid="quick-amount-bonus-badge"]').text()).toBe('payment.rechargeBonus.giftBadge $42')
     // 1000 × 0.14 = 140 base, +30% = 182
     expect(button.get('[data-testid="quick-amount-credited"]').text()).toContain('$182.00')
+  })
+
+  it('bonus mode: shows the exact bonus amount for the 350 tier', () => {
+    const wrapper = mount(AmountInput, {
+      props: { modelValue: null, amounts: [350], bonusTiers: tiers },
+    })
+    const button = wrapper.get('[data-testid="quick-amount-350"]')
+    expect(wrapper.get('[data-testid="quick-amount-bonus-badge"]').text()).toBe('payment.rechargeBonus.giftBadge $22.75')
+    expect(button.get('[data-testid="quick-amount-credited"]').text()).toContain('$372.75')
   })
 
   it('discount mode: tag reads N% OFF and the second line shows the discounted payment', () => {
@@ -85,7 +95,7 @@ describe('recharge bonus hints on quick amounts', () => {
     const hit = wrapper.get('[data-testid="quick-amount-500"]')
     expect(below.find('[data-testid="quick-amount-bonus-badge"]').exists()).toBe(false)
     expect(below.get('[data-testid="quick-amount-credited"]').text()).toContain('50.00')
-    expect(hit.get('[data-testid="quick-amount-bonus-badge"]').text()).toBe('30% OFF')
+    expect(wrapper.get('[data-testid="quick-amount-bonus-badge"]').text()).toBe('30% OFF')
     // 500 × (1 − 30%) = 350
     expect(hit.get('[data-testid="quick-amount-credited"]').text()).toContain('350.00')
   })

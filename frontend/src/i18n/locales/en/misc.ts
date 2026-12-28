@@ -303,6 +303,7 @@ export default {
     paymentAmount: 'Payment Amount',
     creditedBalance: 'Credited Balance',
     rechargeBonus: {
+      giftBadge: 'Bonus {amount}',
       creditedShort: 'Get {amount}',
       payShort: 'Pay {amount}',
       amountLabel: 'Bonus',

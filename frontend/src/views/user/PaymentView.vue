@@ -57,9 +57,16 @@
                 data-testid="recharge-bonus-notice"
                 v-html="renderedBonusNotice"
               ></div>
+              <div
+                v-if="isNewCustomer"
+                class="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium leading-relaxed text-red-600 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300"
+                data-testid="newyear-newbie-hint"
+              >
+                {{ t('gateway.newYear.newbieHint', { group: QQ_GROUP_NUMBER }) }}
+              </div>
               <AmountInput
                 v-model="amount"
-                :amounts="[10, 20, 50, 100, 200, 500, 1000, 2000, 5000]"
+                :amounts="[20, 50, 100, 200, 350, 500, 1000, 2000, 5000]"
                 :min="globalMinAmount"
                 :max="globalMaxAmount"
                 :placeholder="t('payment.enterAmountWithMinimum', { min: '$5' })"
@@ -368,6 +375,7 @@ import { formatDateTimeToMinute } from '@/utils/format'
 import type { PaymentMethodOption } from '@/components/payment/PaymentMethodSelector.vue'
 import { buildPaymentErrorToastMessage, describePaymentScenarioError } from './paymentUx'
 import { hasWechatResumeQuery, parseWechatResumeRoute, stripWechatResumeQuery } from './paymentWechatResume'
+import { QQ_GROUP_NUMBER } from '@/constants/community'
 
 const i18n = useI18n()
 const { t } = i18n
@@ -379,6 +387,7 @@ const subscriptionStore = useSubscriptionStore()
 const appStore = useAppStore()
 
 const user = computed(() => authStore.user)
+const isNewCustomer = computed(() => (user.value?.balance ?? 1) <= 0)
 const activeSubscriptions = computed(() => subscriptionStore.activeSubscriptions)
 
 function getDaysRemaining(expiresAt: string): number {

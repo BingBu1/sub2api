@@ -6,45 +6,37 @@
         {{ t('payment.quickAmounts') }}
       </label>
       <div class="grid grid-cols-3 gap-x-4 gap-y-4 pt-2">
-        <button
-          v-for="amt in filteredAmounts"
-          :key="amt"
-          type="button"
-          :class="[
-            'relative rounded-lg border-2 px-3 py-3 text-center font-medium transition-colors',
-            modelValue === amt
-              ? 'border-primary-500 bg-primary-50 text-primary-700 dark:border-primary-400 dark:bg-primary-900/40 dark:text-primary-300'
-              : quoteFor(amt).percent > 0
-                ? 'border-red-200 bg-white text-gray-700 hover:border-red-300 dark:border-red-500/40 dark:bg-dark-800 dark:text-gray-200 dark:hover:border-red-400/60'
-                : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-200 dark:hover:border-dark-500',
-          ]"
-          :data-testid="`quick-amount-${amt}`"
-          @click="selectAmount(amt)"
-        >
-          <!-- 促销价签（单行）：仅命中档位的金额显示；红底白字、内圈点线、右侧圆孔、整体旋转 -->
+        <div v-for="amt in filteredAmounts" :key="amt" class="flex flex-col">
           <span
             v-if="quoteFor(amt).percent > 0"
-            class="pointer-events-none absolute -right-2 -top-3 z-10 rotate-12"
+            class="mb-[3px] h-[18px] text-center text-[13px] font-bold leading-[18px] text-red-600 dark:text-red-400"
             data-testid="quick-amount-bonus-badge"
-          >
-            <span
-              class="relative flex items-center gap-1 whitespace-nowrap rounded bg-red-600 py-0.5 pl-1.5 pr-1 text-[11px] font-extrabold leading-tight tracking-tight text-white shadow-md ring-2 ring-white before:pointer-events-none before:absolute before:inset-[2px] before:rounded-sm before:border before:border-dotted before:border-white/70 dark:bg-red-500 dark:ring-dark-800"
-            >
-              <span>{{ badgeText(amt) }}</span>
-              <span class="h-1 w-1 shrink-0 rounded-full bg-white"></span>
-            </span>
-          </span>
-          <span class="block">{{ amt }}</span>
-          <!-- 配置了优惠阶梯时，所有按钮都显示第二行，保持高度一致：赠金显示到账 USD，折扣显示折后实付 -->
-          <span
-            v-if="showSecondLine"
+          >{{ badgeText(amt) }}</span>
+          <span v-else class="mb-[3px] h-[18px]" aria-hidden="true"></span>
+          <button
+            type="button"
             :class="[
-              'mt-0.5 block text-[11px] font-normal leading-tight',
-              quoteFor(amt).percent > 0 ? 'text-red-600 dark:text-red-300' : 'text-gray-400 dark:text-gray-500',
+              'rounded-lg border-2 px-3 py-3 text-center font-medium transition-colors',
+              modelValue === amt
+                ? 'border-primary-500 bg-primary-50 text-primary-700 dark:border-primary-400 dark:bg-primary-900/40 dark:text-primary-300'
+                : quoteFor(amt).percent > 0
+                  ? 'border-red-200 bg-white text-gray-700 hover:border-red-300 dark:border-red-500/40 dark:bg-dark-800 dark:text-gray-200 dark:hover:border-red-400/60'
+                  : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-200 dark:hover:border-dark-500',
             ]"
-            data-testid="quick-amount-credited"
-          >{{ secondLine(amt) }}</span>
-        </button>
+            :data-testid="`quick-amount-${amt}`"
+            @click="selectAmount(amt)"
+          >
+            <span class="block">{{ amt }}</span>
+            <span
+              v-if="showSecondLine"
+              :class="[
+                'mt-0.5 block text-[11px] font-normal leading-tight',
+                quoteFor(amt).percent > 0 ? 'text-red-600 dark:text-red-300' : 'text-gray-400 dark:text-gray-500',
+              ]"
+              data-testid="quick-amount-credited"
+            >{{ secondLine(amt) }}</span>
+          </button>
+        </div>
       </div>
     </div>
 
@@ -92,7 +84,7 @@ const props = withDefaults(defineProps<{
   /** 支付币种（折扣模式第二行实付金额的币种与精度） */
   currency?: string
 }>(), {
-  amounts: () => [10, 20, 50, 100, 200, 500, 1000, 2000, 5000],
+  amounts: () => [20, 50, 100, 200, 350, 500, 1000, 2000, 5000],
   min: 0,
   max: 0,
   bonusTiers: () => [],
@@ -133,10 +125,14 @@ function quoteFor(amt: number) {
   })
 }
 
-// 价签文案：赠金「+20%」，折扣「20% OFF」
 function badgeText(amt: number): string {
-  const percent = formatRechargeBonusNumber(quoteFor(amt).percent)
-  return props.bonusMode === 'discount' ? `${percent}% OFF` : `+${percent}%`
+  const quote = quoteFor(amt)
+  if (props.bonusMode === 'discount') {
+    return `${formatRechargeBonusNumber(quote.percent)}% OFF`
+  }
+  return t('payment.rechargeBonus.giftBadge', {
+    amount: '$' + formatRechargeBonusNumber(quote.bonus),
+  })
 }
 
 function secondLine(amt: number): string {

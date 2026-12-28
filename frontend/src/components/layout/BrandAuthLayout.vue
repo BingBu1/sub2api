@@ -1,4 +1,5 @@
 <template>
+  <HolidayPromoBar variant="guest" />
   <PublicSiteHeader v-if="!standalone" />
   <div class="brand-auth-page" :class="{ 'brand-auth-standalone': standalone }">
     <router-link v-if="standalone" to="/home" class="brand-auth-corner-logo" :aria-label="siteName">
@@ -45,6 +46,7 @@ import { useAppStore } from '@/stores'
 import { sanitizeUrl } from '@/utils/url'
 import { isSelectedZipkiwiBrand } from '@/utils/zipkiwiBrand'
 import PublicSiteHeader from './PublicSiteHeader.vue'
+import HolidayPromoBar from '@/components/common/HolidayPromoBar.vue'
 
 defineProps<{ standalone?: boolean }>()
 

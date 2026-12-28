@@ -327,6 +327,7 @@ export default {
     paymentAmount: '支付金额',
     creditedBalance: '到账余额',
     rechargeBonus: {
+      giftBadge: '送 {amount}',
       creditedShort: '到账 {amount}',
       payShort: '实付 {amount}',
       amountLabel: '赠送额度',
