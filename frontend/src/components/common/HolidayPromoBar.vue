@@ -9,8 +9,11 @@
         <span class="hidden sm:inline">{{ t('gateway.newYear.guestCta') }}</span>
         <span class="sm:hidden">{{ t('gateway.newYear.guestCtaShort') }}</span>
       </RouterLink>
-      <RouterLink v-else to="/purchase" class="holiday-promo-bar__cta">{{ t('gateway.newYear.userCta') }} →</RouterLink>
-      <button v-if="variant === 'user'" type="button" class="holiday-promo-bar__close" aria-label="Close" @click="dismiss">×</button>
+      <template v-else>
+        <RouterLink to="/purchase" class="holiday-promo-bar__cta">{{ t('gateway.newYear.userCta') }} →</RouterLink>
+        <RouterLink to="/affiliate" class="holiday-promo-bar__cta">{{ t('affiliate.inviteLink') }}</RouterLink>
+        <button type="button" class="holiday-promo-bar__close" aria-label="Close" @click="dismiss">×</button>
+      </template>
     </div>
   </div>
 </template>
@@ -50,5 +53,10 @@ function dismiss() {
 .holiday-promo-bar__cta { border-radius: 999px; background: rgba(255,255,255,.16); padding: 4px 10px; color: #fff; font-weight: 700; text-decoration: none; white-space: nowrap; }
 .holiday-promo-bar__cta:hover { background: rgba(255,255,255,.26); }
 .holiday-promo-bar__close { border: 0; background: transparent; color: #fff; cursor: pointer; font-size: 20px; line-height: 1; opacity: .8; padding: 0 2px; }
-@media (max-width: 640px) { .holiday-promo-bar { gap: 8px; padding: 6px 10px; } .holiday-promo-bar__cta { padding: 4px 9px; } }
+@media (max-width: 640px) {
+  .holiday-promo-bar { gap: 8px; padding: 6px 10px; }
+  .holiday-promo-bar__cta { padding: 4px 9px; }
+  .holiday-promo-bar--user .holiday-promo-bar__text { text-wrap: balance; }
+  .holiday-promo-bar--user .holiday-promo-bar__actions { gap: 6px; }
+}
 </style>
