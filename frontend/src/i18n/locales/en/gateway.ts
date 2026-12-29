@@ -182,8 +182,8 @@ export default {
   enterpriseIntro: 'Bring AI into daily work, from support and content to internal tools.', supportKnowledge: 'Support & knowledge', supportKnowledgeBody: 'Use business content to test Q&A, retrieval and assisted replies.', contentOperations: 'Content & operations', contentOperationsBody: 'Bring summaries, rewriting and organization into existing workflows.', internalToolsBody: 'Start with one task to test analysis, development and collaboration.',
   teamPath: 'Team integration path', defineValidateConnect: 'DEFINE → VALIDATE → CONNECT', clearPath: 'A clear path to your next step.', defineNeeds: 'Define requirements', defineNeedsBody: 'Models · Use cases · Expected usage', smallValidation: 'Run a small validation', smallValidationBody: 'Compatibility · Quality · Cost per request', connectBusiness: 'Connect gradually', connectBusinessBody: 'Configuration · Usage review · Troubleshooting', validateYourTasks: 'Validate each step with your own tasks.',
   newYear: {
-    guestBar: '🎁 New Year recharge gift · Dec 28–Jan 11 · New users get $2 in the QQ group · First top-up: $50 earns $5, $100 earns $10 total ($5 automatically + $5 after admin verification) · Up to 10% bonus · Invite friends for 5% back',
-    guestBarShort: '🎁 New Year recharge gift · Dec 28–Jan 11 · First $100 top-up: $10 total ($5 auto + $5 after admin verification) · Invite friends: 5% back',
+    guestBar: '🎁 New Year recharge gift · Dec 28–Jan 3 · New users get $2 in the QQ group · First top-up: $50 earns $5, $100 earns $10 total ($5 automatically + $5 after admin verification) · Up to 10% bonus · Invite friends for 5% back',
+    guestBarShort: '🎁 New Year recharge gift · Dec 28–Jan 3 · First $100 top-up: $10 total ($5 auto + $5 after admin verification) · Invite friends: 5% back',
     guestCta: 'Register',
     guestCtaShort: 'Sign up',
     userBar: '🎁 New Year recharge campaign: 5% bonus from $100, up to 10% · 5% back for invites',

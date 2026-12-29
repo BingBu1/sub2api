@@ -58,7 +58,7 @@
                 v-html="renderedBonusNotice"
               ></div>
               <div
-                v-if="isNewCustomer"
+                v-if="newYearActive && isNewCustomer"
                 class="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium leading-relaxed text-red-600 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300"
                 data-testid="newyear-newbie-hint"
               >
@@ -375,6 +375,7 @@ import { formatDateTimeToMinute } from '@/utils/format'
 import type { PaymentMethodOption } from '@/components/payment/PaymentMethodSelector.vue'
 import { buildPaymentErrorToastMessage, describePaymentScenarioError } from './paymentUx'
 import { hasWechatResumeQuery, parseWechatResumeRoute, stripWechatResumeQuery } from './paymentWechatResume'
+import { useNewYearPromo } from '@/composables/useNewYearPromo'
 import { QQ_GROUP_NUMBER } from '@/constants/community'
 
 const i18n = useI18n()
@@ -387,6 +388,7 @@ const subscriptionStore = useSubscriptionStore()
 const appStore = useAppStore()
 
 const user = computed(() => authStore.user)
+const newYearActive = useNewYearPromo()
 const isNewCustomer = computed(() => (user.value?.balance ?? 1) <= 0)
 const activeSubscriptions = computed(() => subscriptionStore.activeSubscriptions)
 
@@ -614,6 +616,7 @@ const renderedHelpText = computed(() => DOMPurify.sanitize(
 const renderedBonusNotice = computed(() => {
   const raw = (checkout.value.recharge_bonus_notice || '').trim()
   if (!raw) return ''
+  if (!newYearActive.value && raw.startsWith('**🎁 元旦充值礼 · 12.28–1.3**')) return ''
   return DOMPurify.sanitize(marked.parse(raw, { async: false, gfm: true, breaks: true }))
 })
 

@@ -169,8 +169,8 @@ export default {
   enterpriseIntro: '从客服、内容到内部工具，把模型能力接入实际工作。', supportKnowledge: '客服与知识库', supportKnowledgeBody: '围绕业务资料，验证问答、检索与回复辅助。', contentOperations: '内容与运营', contentOperationsBody: '将摘要、改写与信息整理接入已有工作流。', internalToolsBody: '从单个任务开始，验证分析、开发与日常协作。',
   teamPath: '团队接入路径', defineValidateConnect: '需求 → 验证 → 接入', clearPath: '让下一步，有清晰的路径。', defineNeeds: '明确使用需求', defineNeedsBody: '目标模型 · 业务场景 · 预计用量', smallValidation: '完成小规模验证', smallValidationBody: '协议兼容 · 输出效果 · 单次成本', connectBusiness: '逐步接入业务', connectBusinessBody: '应用配置 · 用量核对 · 问题排查', validateYourTasks: '从你的实际任务出发，确认每一步。',
   newYear: {
-    guestBar: '🎁 元旦充值礼 12.28–1.11｜新用户进群领 2 元 · 首充 50 元送 5 元，首充 100 元合计送 10 元（系统自动送 5 元，管理员核验后再补 5 元）· 充值最高送 10% · 邀请好友返 5%',
-    guestBarShort: '🎁 元旦充值礼 12.28–1.11｜首充 100 元合计送 10 元（系统送 5 元，管理员补 5 元）· 邀请返 5%',
+    guestBar: '🎁 元旦充值礼 12.28–1.3｜新用户进群领 2 元 · 首充 50 元送 5 元，首充 100 元合计送 10 元（系统自动送 5 元，管理员核验后再补 5 元）· 充值最高送 10% · 邀请好友返 5%',
+    guestBarShort: '🎁 元旦充值礼 12.28–1.3｜首充 100 元合计送 10 元（系统送 5 元，管理员补 5 元）· 邀请返 5%',
     guestCta: '立即注册',
     guestCtaShort: '注册',
     userBar: '🎁 元旦充值活动进行中：充 100 送 5% 起，最高送 10% · 邀请好友返 5%',

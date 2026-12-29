@@ -311,8 +311,8 @@ describe('PaymentView help text', () => {
     window.localStorage.clear()
   })
 
-  async function mountHelp(help_text: string, help_image_url = '') {
-    getCheckoutInfo.mockReset().mockResolvedValue(checkoutInfoFixture({ help_text, help_image_url }))
+  async function mountHelp(help_text: string, help_image_url = '', recharge_bonus_notice = '') {
+    getCheckoutInfo.mockReset().mockResolvedValue(checkoutInfoFixture({ help_text, help_image_url, recharge_bonus_notice }))
     const wrapper = shallowMount(PaymentView, {
       global: {
         stubs: {
@@ -325,6 +325,37 @@ describe('PaymentView help text', () => {
     await flushPromises()
     return wrapper
   }
+
+  it('expires the New Year notice and hint at Beijing midnight without hiding recharge', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    vi.setSystemTime(new Date('2027-01-03T23:59:59.999+08:00'))
+    const wrapper = await mountHelp('', '', '**🎁 元旦充值礼 · 12.28–1.3**')
+    try {
+      for (const id of ['recharge-bonus-notice', 'newyear-newbie-hint']) {
+        expect(wrapper.find('[data-testid="' + id + '"]').exists()).toBe(true)
+      }
+      await vi.advanceTimersByTimeAsync(1)
+      expect(wrapper.find('[data-testid="recharge-bonus-notice"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="newyear-newbie-hint"]').exists()).toBe(false)
+      expect(wrapper.findComponent(AmountInput).exists()).toBe(true)
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('still shows other recharge notices after the New Year campaign', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2027-01-04T00:00:00+08:00'))
+    const wrapper = await mountHelp('', '', 'Other promotion')
+    try {
+      expect(wrapper.get('[data-testid="recharge-bonus-notice"]').text()).toBe('Other promotion')
+      expect(wrapper.find('[data-testid="newyear-newbie-hint"]').exists()).toBe(false)
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
 
   it('renders headings, emphasis, links, and lists in payment help without starting checkout', async () => {
     const wrapper = await mountHelp('## Recharge help\n\n**Read first**\n\n- [Contact support](https://example.com/help)')

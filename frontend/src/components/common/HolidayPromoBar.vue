@@ -21,22 +21,20 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useNewYearPromo } from '@/composables/useNewYearPromo'
 import { RouterLink } from 'vue-router'
 
 const props = defineProps<{ variant: 'guest' | 'user' }>()
-const PROMO_START = new Date('2026-12-28T00:00:00+08:00').getTime()
-const PROMO_END = new Date('2027-01-11T23:59:59+08:00').getTime()
+const active = useNewYearPromo()
 const DISMISSED_KEY = 'zipkiwi.newyear.promo.dismissed.2027'
-const now = ref<number | null>(null)
 const dismissed = ref(false)
 const { t } = useI18n()
 
 onMounted(() => {
-  now.value = Date.now()
   dismissed.value = props.variant === 'user' && localStorage.getItem(DISMISSED_KEY) === '1'
 })
 
-const visible = computed(() => now.value !== null && now.value >= PROMO_START && now.value <= PROMO_END && !(props.variant === 'user' && dismissed.value))
+const visible = computed(() => active.value && !(props.variant === 'user' && dismissed.value))
 
 function dismiss() {
   dismissed.value = true
